@@ -32,7 +32,7 @@ pub fn correlation(a: &[f64], b: &[f64]) -> f64 {
     for (&x, &y) in a.iter().zip(b) {
         if x != NA && y != NA {
             let (dx, dy) = (x - mu_a, y - mu_b);
-            xy += dx * dy;
+            xy = dx.mul_add(dy, xy);
             xx += dx * dx;
             yy += dy * dy;
         }

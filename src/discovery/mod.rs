@@ -60,6 +60,16 @@ pub fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared>
             &mut rows,
         )?);
     }
+    if cfg.analyze_y {
+        // absent y columns count as zero for the direction check and stay out of the fit
+        for s in 0..samples.ids.len() {
+            if !assays[1].in_table[s] && assays.iter().any(|a| a.in_table[s]) {
+                for &i in &assays[1].order {
+                    rows[i].values[s] = 0.;
+                }
+            }
+        }
+    }
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let graph = Graph::read(cfg, &mut assays, &rows, dir)?;
     let prior = cfg.prior.as_deref().filter(|_| cfg.use_prior);

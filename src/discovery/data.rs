@@ -153,6 +153,7 @@ pub struct Assay {
     pub kind: char,
     pub by_name: HashMap<String, usize>,
     pub order: Vec<usize>,
+    pub in_table: Vec<bool>,
     pub present: Vec<bool>,
     pub missing: Vec<usize>,
 }
@@ -168,16 +169,17 @@ impl Assay {
         let kind = ['X', 'Y', 'Z'][index];
         let log = cfg.log[index];
         let mut table = Table::open(path)?;
-        let mut columns = Vec::new();
+        let mut index_by_sample = vec![None; samples.ids.len()];
+        for (col, name) in table.header.iter().enumerate().skip(1) {
+            if let Ok(s) = samples.ids.binary_search_by(|id| id.as_str().cmp(name)) {
+                index_by_sample[s].get_or_insert(col);
+            }
+        }
+        let in_table = index_by_sample.iter().map(Option::is_some).collect();
+        let mut columns = Vec::with_capacity(samples.ids.len());
         let mut sizes = vec![0; samples.groups.len()];
-        for (s, id) in samples.ids.iter().enumerate() {
-            if let Some(j) = table
-                .header
-                .iter()
-                .enumerate()
-                .skip(1)
-                .find_map(|(j, name)| (name == id).then_some(j))
-            {
+        for (s, index) in index_by_sample.into_iter().enumerate() {
+            if let Some(j) = index {
                 sizes[samples.class[s]] += 1;
                 columns.push((s, j));
             }
@@ -191,6 +193,7 @@ impl Assay {
             kind,
             by_name: HashMap::new(),
             order: Vec::new(),
+            in_table,
             present: vec![false; samples.ids.len()],
             missing: Vec::new(),
         };
@@ -287,9 +290,15 @@ impl Assay {
                 let mu = mean(common.iter().map(|&s| values[s]));
                 // the original sd includes the missing sentinel even though the mean skips it
                 let mut sum = 0.;
-                for &s in common {
+                // the reference rounds products in groups of four and fuses the remaining terms
+                let (blocks, tail) = common.split_at(common.len() / 4 * 4);
+                for &s in blocks {
                     let d = values[s] - mu;
                     sum += d * d;
+                }
+                for &s in tail {
+                    let d = values[s] - mu;
+                    sum = d.mul_add(d, sum);
                 }
                 let sd = (sum / (common.len() - 1) as f64).sqrt();
                 write!(out, "{}", feature.tag)?;

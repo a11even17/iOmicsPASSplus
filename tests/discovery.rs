@@ -75,3 +75,44 @@ fn failed_analysis_leaves_existing_tables_alone() {
     assert_eq!(fs::read_to_string(bg).unwrap(), "previous\n");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn missing_y_column_affects_direction_but_stays_out_of_the_fit() {
+    let work = tempdir().unwrap();
+    let input = |name: &str, contents: &str| {
+        let path = work.path().join(name);
+        fs::write(&path, contents).unwrap();
+        path
+    };
+    let cfg = Config {
+        x: input("x", "id\ta\tb\tc\td\te\tf\nX1\t20\t1\t2\t3\t4\t5\n"),
+        y: Some(input("y", "id\tb\tc\td\te\tf\nY1\t1\t2\t3\t4\t6\n")),
+        phenotype: input(
+            "phenotype",
+            "id\tgroup\na\tA\nb\tA\nc\tA\nd\tB\ne\tB\nf\tB\n",
+        ),
+        between: Some(input("edges", "a\tb\tsign\nX1\tY1\t-1\nX1\tY1\t1\n")),
+        standardize: [false; 3],
+        analyze_y: true,
+        cross_validate: false,
+        min_thres: Some(0.),
+        ..Config::default()
+    };
+    let out = work.path().join("out");
+    let summary = discovery::run(&cfg, &out, RunOptions::default()).unwrap();
+    assert_eq!(summary.samples, 5);
+    let data = fs::read_to_string(out.join("Expressiondata_edges.txt")).unwrap();
+    assert_eq!(
+        data,
+        "Edge\tb\tc\td\te\tf\nX1...datX___Y1...datY\t0\t0\t0\t0\t-1\n"
+    );
+
+    // a missing reading in an existing column is skipped by the direction check
+    input("y", "id\ta\tb\tc\td\te\tf\nY1\tNA\t1\t2\t3\t4\t6\n");
+    discovery::run(&cfg, &out, RunOptions::default()).unwrap();
+    let data = fs::read_to_string(out.join("Expressiondata_edges.txt")).unwrap();
+    assert_eq!(
+        data,
+        "Edge\tb\tc\td\te\tf\nX1...datX___Y1...datY\t2\t4\t6\t8\t11\n"
+    );
+}

@@ -1,6 +1,8 @@
 # run from the repo root with Rcpp and BH installed
 library(Rcpp)
 args <- commandArgs(TRUE)
+stress <- "--stress" %in% args
+args <- args[args != "--stress"]
 exe <- normalizePath(if (length(args)) args[1] else "target/release/iomicspass", mustWork = TRUE)
 repeats <- if (length(args) >= 2) as.integer(args[2]) else 1L
 stopifnot(repeats > 0)
@@ -65,3 +67,10 @@ compare <- function(tag) {
   cat(sprintf("%s median over %d, Rcpp %.4f s, Rust %.4f s\n", tag,repeats,median(timings[,1]),median(timings[,2])))
 }
 for (tag in c("x","xy","cv","small","raw","fallback","zX","zY")) compare(tag)
+
+if (stress) {
+  source("scripts/discovery-cases.R")
+  setwd(work)
+  counts <- vapply(0:511, check_case, integer(1))
+  cat(sum(counts), "tables match exactly across", length(counts), "generated cases\n")
+}

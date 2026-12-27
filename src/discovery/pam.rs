@@ -147,7 +147,8 @@ fn union<'a>(mut a: &'a [usize], mut b: &'a [usize]) -> impl Iterator<Item = usi
 fn adjust(d: f64, a: &Links, b: &Links, value: impl Fn(usize) -> f64) -> f64 {
     let (mut agree, mut total) = (0, 0);
     let mut weighted = 0.;
-    for (left, right) in [(&a.between, &b.between), (&a.within, &b.within)] {
+    // the reference fuses the between term with the rounded within product
+    for (left, right) in [(&a.within, &b.within), (&a.between, &b.between)] {
         let (mut count, mut valid, mut sum) = (0, 0, 0.);
         for j in union(left, right) {
             let x = value(j);
@@ -161,7 +162,7 @@ fn adjust(d: f64, a: &Links, b: &Links, value: impl Fn(usize) -> f64) -> f64 {
             }
         }
         if count > 0 {
-            weighted += count as f64 * (sum / valid as f64);
+            weighted = (count as f64).mul_add(sum / valid as f64, weighted);
             total += count;
         }
     }
@@ -174,7 +175,7 @@ fn adjust(d: f64, a: &Links, b: &Links, value: impl Fn(usize) -> f64) -> f64 {
         return d;
     }
     let exp = ((prop - 0.5) / 0.2).exp();
-    d + ((2. * exp) / (1. + exp)) * avg
+    ((2. * exp) / (1. + exp)).mul_add(avg, d)
 }
 
 pub fn thresholds(threshold: f64, maxima: &[f64]) -> Vec<f64> {

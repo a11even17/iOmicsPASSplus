@@ -105,10 +105,9 @@ fn impute(assay: &Assay, rows: &mut [Feature], samples: &[usize], cfg: &Config) 
                     "no shared observations for knn imputation"
                 );
                 let normalizer: f64 = neighbors.iter().map(|&(_, d)| 1. / d).sum();
-                result[s] = neighbors
-                    .iter()
-                    .map(|&(i, d)| (1. / (d * normalizer)) * rows[i].values[s])
-                    .sum();
+                result[s] = neighbors.iter().fold(0., |sum, &(i, d)| {
+                    (1. / (d * normalizer)).mul_add(rows[i].values[s], sum)
+                });
             }
         }
     }
@@ -153,4 +152,18 @@ pub fn run(
         })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leading_gaps_start_at_zero_and_weighted_distances_skip_gaps() {
+        let a = [NA, 3., NA, 2.];
+        let b = [1., 1., 0., 1.];
+        let ids = [0, 1, 2, 3];
+        assert_eq!(distance(&a, &b, &ids, false), 3.);
+        assert_eq!(distance(&a, &b, &ids, true), 2.5_f64.sqrt());
+    }
 }
