@@ -30,6 +30,32 @@ enum Command {
     },
     /// Write an input_param file with the createInputParam defaults
     Params(Box<Params>),
+    /// Create class priors from clinical variables
+    Prior {
+        train: PathBuf,
+        output: PathBuf,
+        #[arg(long, default_value = "Group")]
+        outcome: String,
+        #[arg(long, value_delimiter = ',')]
+        categorical: Vec<String>,
+        #[arg(long)]
+        test: Option<PathBuf>,
+    },
+    /// Score external samples using PredictiveEdges_Parameters.txt
+    Predict {
+        parameters: PathBuf,
+        data: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        prior: Option<PathBuf>,
+        #[arg(long, default_value_t = 0.8)]
+        prop: f64,
+        #[arg(long)]
+        no_standardize: bool,
+        /// Apply log2 to the raw test measurements before standardization
+        #[arg(long)]
+        log2: bool,
+    },
 }
 
 #[derive(Args)]
@@ -132,13 +158,58 @@ fn main() -> Result<()> {
     let mut args: Vec<_> = std::env::args_os().collect();
     if let Some(name) = args.get(1).and_then(|s| s.to_str())
         && !name.starts_with('-')
-        && !matches!(name, "run" | "params" | "help")
+        && !matches!(name, "run" | "params" | "predict" | "prior" | "help")
         && std::path::Path::new(name).is_file()
     {
         args.insert(1, "run".into());
     }
     match Cli::parse_from(args).command {
         Command::Params(params) => params.write(),
+        Command::Prior {
+            train,
+            output,
+            outcome,
+            categorical,
+            test,
+        } => {
+            let prior =
+                iomicspass::prior::create_prior(&train, &outcome, &categorical, test.as_deref())?;
+            if !prior.converged {
+                eprintln!("warning, the model reached its iteration limit");
+            }
+            prior.write(&output)?;
+            println!(
+                "{} samples, {} classes",
+                prior.ids.len(),
+                prior.groups.len()
+            );
+            Ok(())
+        }
+        Command::Predict {
+            parameters,
+            data,
+            output,
+            prior,
+            prop,
+            no_standardize,
+            log2,
+        } => {
+            let opts = iomicspass::predict::PredictOptions {
+                prior,
+                prop,
+                standardize: !no_standardize,
+                log2,
+            };
+            let predictions = iomicspass::predict::predict(&parameters, &data, &opts)?;
+            predictions.write(&output)?;
+            println!(
+                "{} samples, {} of {} features matched",
+                predictions.rows.len(),
+                predictions.matched,
+                predictions.required
+            );
+            Ok(())
+        }
         Command::Run {
             params,
             output,

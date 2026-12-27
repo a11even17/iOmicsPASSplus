@@ -72,6 +72,65 @@ impl Display for Num {
     }
 }
 
+// write.table chooses the shorter of fixed and exponential for each individual cell
+pub struct RNum(pub f64);
+
+impl Display for RNum {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let x = self.0;
+        if x == 0. {
+            return f.write_str("0");
+        }
+        if x.is_nan() {
+            return f.write_str("NA");
+        }
+        if !x.is_finite() {
+            return f.write_str(if x > 0. { "Inf" } else { "-Inf" });
+        }
+        let r = x.abs();
+        let mut power = r.log10().floor() as i32;
+        let shift = 14 - power;
+        let mut scaled = if (0..=22).contains(&shift) {
+            r * 10f64.powi(shift)
+        } else if shift >= 308 {
+            r * 1e303 / 10f64.powf((303 - shift) as f64)
+        } else {
+            r / 10f64.powf(-shift as f64)
+        };
+        if scaled < 1e14 {
+            scaled *= 10.;
+            power -= 1;
+        }
+        let mut rounded = scaled.round_ties_even() as u64;
+        let mut digits = 15;
+        while digits > 0 && rounded.is_multiple_of(10) {
+            digits -= 1;
+            rounded /= 10;
+        }
+        if digits == 0 {
+            digits = 1;
+            power += 1;
+        }
+        let mut left = power + 1;
+        if (1..=22).contains(&power)
+            && r < 10f64.powi(power) - 0.5 / 10f64.powi((15 - power).max(0))
+        {
+            left -= 1;
+        }
+        let right = (digits - left).max(0);
+        let fixed = left.max(1) + right + i32::from(right > 0);
+        let scientific = digits + i32::from(digits > 1) + 4 + i32::from(power.abs() >= 100);
+        if fixed <= scientific {
+            write!(f, "{:.*}", right as usize, x)
+        } else {
+            let mut buf = ArrayString::<32>::new();
+            write!(buf, "{:.*e}", (digits - 1) as usize, x)?;
+            let (mantissa, exp) = buf.split_once('e').unwrap();
+            write!(f, "{mantissa}e{:+03}", exp.parse::<i32>().unwrap())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,6 +149,20 @@ mod tests {
             (f64::INFINITY, "inf"),
         ] {
             assert_eq!(Num(x).to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn r_selects_width_per_value() {
+        for (x, expected) in [
+            (0.0001, "1e-04"),
+            (-0., "0"),
+            (1e-150, "1e-150"),
+            (-0.00001234567, "-1.234567e-05"),
+            (1.234_567_891_234_568, "1.23456789123457"),
+            (0.000123456789123456, "0.000123456789123456"),
+        ] {
+            assert_eq!(RNum(x).to_string(), expected);
         }
     }
 }
