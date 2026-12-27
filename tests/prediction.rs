@@ -6,6 +6,28 @@ use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
+fn compare_priors(actual: &str, expected: &str) {
+    // the fixtures come from arm64 r, intel's exp can differ in the last digit of the fit
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        assert_eq!(actual, expected);
+        return;
+    }
+    assert_eq!(actual.lines().count(), expected.lines().count());
+    for (i, (a, b)) in actual.lines().zip(expected.lines()).enumerate() {
+        let a: Vec<_> = a.split('\t').collect();
+        let b: Vec<_> = b.split('\t').collect();
+        assert_eq!(a.len(), b.len());
+        for (j, (x, y)) in a.iter().zip(&b).enumerate() {
+            if i == 0 || j == 0 || *y == "NA" {
+                assert_eq!(x, y);
+            } else {
+                let delta = (x.parse::<f64>().unwrap() - y.parse::<f64>().unwrap()).abs();
+                assert!(delta <= 1e-14, "row {i}, column {j}, expected {y}, got {x}");
+            }
+        }
+    }
+}
+
 #[test]
 fn clinical_priors_match_glm_and_multinom() {
     let dir = tempdir().unwrap();
@@ -23,7 +45,7 @@ fn clinical_priors_match_glm_and_multinom() {
         let output = dir.path().join("prior.tsv");
         prior.write(&output).unwrap();
         let expected = fs::read_to_string(inputs.join(format!("{model}-test.txt"))).unwrap();
-        assert_eq!(fs::read_to_string(&output).unwrap(), expected);
+        compare_priors(&fs::read_to_string(&output).unwrap(), &expected);
     }
 }
 
@@ -111,5 +133,5 @@ fn clinical_levels_follow_r_collation_and_numeric_factor_codes() {
     let expected = include_str!("fixtures/clinical/multi-test.txt")
         .replace("old", "Old")
         .replace("young", "Young");
-    assert_eq!(fs::read_to_string(&output).unwrap(), expected);
+    compare_priors(&fs::read_to_string(&output).unwrap(), &expected);
 }
