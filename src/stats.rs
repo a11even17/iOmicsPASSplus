@@ -24,20 +24,32 @@ pub fn median(values: &mut [f64]) -> f64 {
     }
 }
 
-pub fn correlation(a: &[f64], b: &[f64]) -> f64 {
-    // each mean uses the whole row, only the products use complete pairs
-    let mu_a = mean(a.iter().copied());
-    let mu_b = mean(b.iter().copied());
-    let (mut xy, mut xx, mut yy) = (0., 0., 0.);
-    for (&x, &y) in a.iter().zip(b) {
-        if x != NA && y != NA {
-            let (dx, dy) = (x - mu_a, y - mu_b);
-            xy = dx.mul_add(dy, xy);
-            xx += dx * dx;
-            yy += dy * dy;
+pub struct Observations<'a> {
+    values: &'a [f64],
+    center: f64,
+}
+
+impl<'a> Observations<'a> {
+    pub fn new(values: &'a [f64]) -> Self {
+        // each mean uses the whole row, only the products depend on the other endpoint
+        Self {
+            values,
+            center: mean(values.iter().copied()),
         }
     }
-    xy / (xx * yy).sqrt()
+
+    pub fn correlation(&self, other: &Self) -> f64 {
+        let (mut xy, mut xx, mut yy) = (0., 0., 0.);
+        for (&x, &y) in self.values.iter().zip(other.values) {
+            if x != NA && y != NA {
+                let (dx, dy) = (x - self.center, y - other.center);
+                xy = dx.mul_add(dy, xy);
+                xx += dx * dx;
+                yy += dy * dy;
+            }
+        }
+        xy / (xx * yy).sqrt()
+    }
 }
 
 #[cfg(test)]
@@ -46,9 +58,14 @@ mod tests {
 
     #[test]
     fn full_row_means_for_incomplete_pairs() {
-        let r = correlation(&[1., 2., NA, 12.], &[2., 1., 12., NA]);
+        let r = Observations::new(&[1., 2., NA, 12.])
+            .correlation(&Observations::new(&[2., 1., 12., NA]));
         assert_eq!(r, 24. / 25.);
-        assert!(correlation(&[1., 1.], &[1., 2.]).is_nan());
+        assert!(
+            Observations::new(&[1., 1.])
+                .correlation(&Observations::new(&[1., 2.]))
+                .is_nan()
+        );
     }
 
     #[test]

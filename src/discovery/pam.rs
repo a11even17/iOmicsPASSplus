@@ -40,7 +40,7 @@ impl Prepared {
 
     fn expression_rows(&self, edges: &[Edge], out: &mut impl Write) -> Result<()> {
         for edge in edges {
-            write!(out, "{}", edge.key)?;
+            edge.write_key(&self.rows, out)?;
             for &s in self.samples.groups.iter().flatten() {
                 write!(out, "\t{}", Num(self.expression(edge, s, false)))?;
             }

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::io::Write;
 use std::path::Path;
 
@@ -8,11 +8,10 @@ use csv::StringRecord;
 use super::data::{Assay, Feature};
 use crate::Config;
 use crate::output::write_file;
-use crate::stats::correlation;
+use crate::stats::Observations;
 use crate::table::{Table, number};
 
 pub struct Edge {
-    pub key: String,
     pub a: usize,
     pub b: usize,
     pub sign: i8,
@@ -20,6 +19,10 @@ pub struct Edge {
 }
 
 impl Edge {
+    pub fn write_key(&self, rows: &[Feature], out: &mut impl Write) -> std::io::Result<()> {
+        write!(out, "{}___{}", rows[self.a].tag, rows[self.b].tag)
+    }
+
     pub fn kind(&self) -> &'static str {
         if self.between { "BTW" } else { "WITHIN" }
     }
@@ -65,9 +68,9 @@ fn read_edges(
     path: &Path,
     x: &Assay,
     other: &Assay,
-    rows: &[Feature],
+    observations: &[Observations<'_>],
     allowed: Option<&HashSet<usize>>,
-    edges: &mut BTreeMap<String, Edge>,
+    edges: &mut HashMap<(usize, usize), i8>,
 ) -> Result<()> {
     let between = other.kind == 'Y';
     let mut table = Table::open(path)?;
@@ -92,7 +95,10 @@ fn read_edges(
         if allowed.is_some_and(|set| !set.contains(&b)) {
             continue;
         }
-        let rho = correlation(&rows[a].values, &rows[b].values);
+        let Entry::Vacant(entry) = edges.entry((a, b)) else {
+            continue;
+        };
+        let rho = observations[a].correlation(&observations[b]);
         // only the between-network reader assigns zero correlation a positive sign
         let matches = if between {
             (rho >= 0.) == (dir > 0.)
@@ -100,14 +106,7 @@ fn read_edges(
             rho * dir > 0.
         };
         if matches {
-            let key = format!("{}___{}", rows[a].tag, rows[b].tag);
-            edges.entry(key.clone()).or_insert(Edge {
-                key,
-                a,
-                b,
-                sign: dir as i8,
-                between,
-            });
+            entry.insert(dir as i8);
         }
     }
     Ok(())
@@ -127,9 +126,13 @@ impl Graph {
     }
 
     pub fn read(cfg: &Config, assays: &mut [Assay], rows: &[Feature], dir: &Path) -> Result<Self> {
-        let mut all = BTreeMap::new();
+        let mut all = HashMap::new();
+        let observations: Vec<_> = rows
+            .iter()
+            .map(|row| Observations::new(&row.values))
+            .collect();
         if let Some(path) = &cfg.within {
-            read_edges(path, &assays[0], &assays[0], rows, None, &mut all)?;
+            read_edges(path, &assays[0], &assays[0], &observations, None, &mut all)?;
         }
         let mut targets = &[][..];
         let matched;
@@ -149,7 +152,7 @@ impl Graph {
                 cfg.between.as_ref().unwrap(),
                 &assays[0],
                 &assays[1],
-                rows,
+                &observations,
                 Some(&allowed),
                 &mut all,
             )?;
@@ -158,10 +161,35 @@ impl Graph {
             !all.is_empty(),
             "no network edges matched the features and correlation directions"
         );
-        let edges: Vec<_> = all.into_values().collect();
+        // rank the feature tags once so sorting edges doesn't need a string per pair
+        let mut nodes: Vec<_> = (0..rows.len()).collect();
+        nodes.sort_unstable_by_key(|&i| &rows[i].tag);
+        let mut rank = vec![0; rows.len()];
+        for (pos, &i) in nodes.iter().enumerate() {
+            rank[i] = pos;
+        }
+        let mut edges: Vec<_> = all
+            .into_iter()
+            .map(|((a, b), sign)| Edge {
+                a,
+                b,
+                sign,
+                between: rows[b].kind == 'Y',
+            })
+            .collect();
+        if nodes
+            .windows(2)
+            .any(|w| rows[w[1]].tag.starts_with(&rows[w[0]].tag))
+        {
+            // a tag inside a longer feature name makes the separator part of the comparison
+            edges.sort_by_cached_key(|e| format!("{}___{}", rows[e.a].tag, rows[e.b].tag));
+        } else {
+            edges.sort_unstable_by_key(|e| (rank[e.a], rank[e.b]));
+        }
         write_file(&dir.join("BGlist.txt"), |out| {
             for edge in &edges {
-                writeln!(out, "{}", edge.key)?;
+                edge.write_key(rows, out)?;
+                writeln!(out)?;
             }
             Ok(())
         })?;
@@ -190,10 +218,7 @@ impl Graph {
                 previous = Some(y);
             }
         }
-        let mut nodes: Vec<_> = (0..rows.len())
-            .filter(|&i| !neighbors[i].is_empty())
-            .collect();
-        nodes.sort_unstable_by_key(|&i| &rows[i].tag);
+        nodes.retain(|&i| !neighbors[i].is_empty());
         let mut links: Vec<_> = (0..rows.len()).map(|_| Links::default()).collect();
         write_file(&dir.join("Features_Neighbors.txt"), |out| {
             writeln!(out, "Feature\tGene\tType\tNeighbor_inData\tNumNeigh_inData")?;
@@ -201,7 +226,7 @@ impl Graph {
                 let node = &rows[i];
                 let adjacent = &mut neighbors[i];
                 for list in [&mut adjacent.between, &mut adjacent.within] {
-                    list.sort_unstable_by_key(|&j| &rows[j].tag);
+                    list.sort_unstable_by_key(|&j| rank[j]);
                     list.dedup();
                 }
                 write!(out, "{}\t{}\tdat{}\t", node.tag, node.name, node.kind)?;

@@ -45,10 +45,10 @@ impl Prepared {
                     continue;
                 }
                 selected.push(i);
+                e.write_key(&self.rows, out)?;
                 write!(
                     out,
-                    "{}\t{}\t{}\t{}\t{}\t{}",
-                    e.key,
+                    "\t{}\t{}\t{}\t{}\t{}",
                     a.tag,
                     b.tag,
                     a.name,
