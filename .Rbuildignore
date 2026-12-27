@@ -2,3 +2,8 @@
 ^\.Rproj\.user$
 ^doc$
 ^Meta$
+^target$
+^Cargo\.(toml|lock)$
+^scripts$
+^tests$
+^src/.*\.rs$

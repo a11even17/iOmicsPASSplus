@@ -1,0 +1,21 @@
+[package]
+name = "iomicspass"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1"
+arrayvec = "0.7"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+getrandom = "0.4"
+rand_mt = "6"
+rayon = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"

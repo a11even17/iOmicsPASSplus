@@ -42,3 +42,6 @@ iOmicsPASS/input_param_final
 iOmicsPASS/input_param_test
 iOmicsPASS/input_param_thres
 iOmicsPASS/Output/
+
+# rust builds
+/target/
