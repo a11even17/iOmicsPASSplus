@@ -11,28 +11,40 @@ pub struct Matrix {
     pub values: Vec<Vec<f64>>,
 }
 
+pub fn sample_ids(table: &Table, path: &Path) -> Result<Vec<String>> {
+    let samples: Vec<_> = table.header.iter().skip(1).map(str::to_owned).collect();
+    ensure!(!samples.is_empty(), "no samples in {}", path.display());
+    ensure!(
+        samples.iter().collect::<HashSet<_>>().len() == samples.len(),
+        "duplicate sample id in {}",
+        path.display()
+    );
+    Ok(samples)
+}
+
+pub fn read_values(path: &Path, row: &StringRecord, values: &mut Vec<f64>) -> Result<()> {
+    values.clear();
+    values.reserve(row.len() - 1);
+    for field in row.iter().skip(1) {
+        values.push(
+            number(field).with_context(|| format!("reading {} in {}", &row[0], path.display()))?,
+        );
+    }
+    Ok(())
+}
+
 impl Matrix {
     pub fn read(path: &Path) -> Result<Self> {
         let mut table = Table::open(path)?;
-        let samples: Vec<_> = table.header.iter().skip(1).map(str::to_owned).collect();
-        ensure!(!samples.is_empty(), "no samples in {}", path.display());
-        ensure!(
-            samples.iter().collect::<HashSet<_>>().len() == samples.len(),
-            "duplicate sample id in {}",
-            path.display()
-        );
+        let samples = sample_ids(&table, path)?;
         let mut names = Vec::new();
         let mut values = Vec::new();
         let mut row = StringRecord::new();
         while table.read(&mut row)? {
             names.push(row[0].to_owned());
-            values.push(
-                row.iter()
-                    .skip(1)
-                    .map(number)
-                    .collect::<Result<Vec<_>>>()
-                    .with_context(|| format!("reading {} in {}", &row[0], path.display()))?,
-            );
+            let mut data = Vec::new();
+            read_values(path, &row, &mut data)?;
+            values.push(data);
         }
         ensure!(!names.is_empty(), "no features in {}", path.display());
         Ok(Self {

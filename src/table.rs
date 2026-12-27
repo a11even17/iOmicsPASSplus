@@ -8,6 +8,7 @@ pub struct Table {
     pub header: csv::StringRecord,
     path: PathBuf,
     reader: csv::Reader<File>,
+    data_start: csv::Position,
 }
 
 impl Table {
@@ -25,8 +26,15 @@ impl Table {
         Ok(Self {
             header,
             path: path.to_path_buf(),
+            data_start: reader.position().clone(),
             reader,
         })
+    }
+
+    pub(crate) fn rewind(&mut self) -> Result<()> {
+        self.reader
+            .seek(self.data_start.clone())
+            .with_context(|| format!("rewinding {}", self.path.display()))
     }
 
     pub fn column(&self, name: &str) -> Result<usize> {

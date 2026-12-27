@@ -3,6 +3,8 @@ library(nnet)
 source("R/Main.R")
 source("R/Functions.R")
 args <- commandArgs(TRUE)
+stress <- "--stress" %in% args
+args <- args[args != "--stress"]
 exe <- normalizePath(if (length(args)) args[1] else "target/release/iomicspass", mustWork = TRUE)
 work <- tempfile("models-")
 ref <- file.path(work,"r")
@@ -56,3 +58,12 @@ for (tag in c("raw","log","prior","six","unscaled","partial")) {
             if (tag == "prior") c("--prior",file.path(rust,"PriorProb.txt")),if (tag == "unscaled") "--no-standardize"))
 }
 run("python3",c("scripts/compare-output.py",ref,rust))
+
+if (stress) {
+  source("scripts/model-cases.R")
+  for (i in seq_len(200)) {
+    prior_case(i)
+    predict_case(i)
+  }
+  run("python3",c("scripts/compare-output.py",ref,rust))
+}

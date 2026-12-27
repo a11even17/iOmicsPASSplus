@@ -94,7 +94,7 @@ work=$(mktemp -d)
 
 `prior` reads an ID column, an outcome named `Group` by default and the remaining covariates. Change the outcome with `--outcome`. Text predictors are categorical. Use `--categorical batch,site` for explicit factors, including numeric codes. The fit uses complete rows and switches from binomial logistic regression to a multinomial model above two groups. `--test` accepts IDs and the same predictors with their training levels.
 
-`predict` reads `PredictiveEdges_Parameters.txt` and a feature-by-sample table. `--log2` transforms raw values before the default standardization. Use `--no-standardize` on preprocessed data. `--prop` sets the minimum fraction of required features, by default 0.8. Only complete edges are scored. With `--prior`, supply probabilities for the samples being scored. Otherwise each class has the same prior.
+`predict` reads `PredictiveEdges_Parameters.txt` and a feature-by-sample table. `--log2` transforms raw values before the default standardization. Use `--no-standardize` on preprocessed data. `--prop` sets the minimum fraction of required features, by default 0.8. Only complete edges are scored. With `--prior`, supply probabilities for the samples being scored. Otherwise each class has the same prior. When the saved signature is smaller than the assay, prediction reads the signature first and keeps only the measurement rows needed to score it.
 
 ### Network inference
 
@@ -122,12 +122,12 @@ Several details matter for reproducing the original behavior.
 
 `cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
 
-The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The scripts compare table bytes and report the first changed cell in each file.
+The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The model check with `--stress` adds 200 clinical fits and 200 predictions, covering missing values, repeated predictors, partial signatures and held-out samples. The scripts compare table bytes and report the first changed cell in each file.
 
 ```sh
 cargo build --release --locked
 Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress --legacy
-Rscript scripts/check-models.R target/release/iomicspass
+Rscript scripts/check-models.R target/release/iomicspass --stress
 Rscript scripts/check-enrichment.R target/release/iomicspass --large
 Rscript scripts/check-summary.R target/release/iomicspass
 Rscript scripts/check-network.R target/release/iomicspass

@@ -135,3 +135,34 @@ fn clinical_levels_follow_r_collation_and_numeric_factor_codes() {
         .replace("young", "Young");
     compare_priors(&fs::read_to_string(&output).unwrap(), &expected);
 }
+
+#[test]
+fn streaming_keeps_the_original_rows_for_sample_scaling() {
+    let dir = tempdir().unwrap();
+    let params = dir.path().join("model");
+    let data = dir.path().join("test");
+    let model = "GeneA\tGeneB\tInteractionType\tSign\tSi\tSo\tA_Xikbar\tB_Xikbar\r\nx\ty\tWITHIN\t1\t0.5\t0.5\t-4\t1\r\n";
+    fs::write(&params, model).unwrap();
+    let mut input = String::from(
+        "id\ta\tb\tc\nu\t1\t2\t4\nv\t1\t4\t16\nw\t1\t16\t256\nx\t1\t8\t64\ny\t1\t2\t4\n",
+    );
+    let opts = PredictOptions {
+        log2: true,
+        ..Default::default()
+    };
+    for filtered in [false, true] {
+        assert_eq!(input.len() > model.len(), filtered);
+        fs::write(&data, &input).unwrap();
+        let result = predict(&params, &data, &opts).unwrap();
+        assert_eq!((result.matched, result.required), (2, 2));
+        // after taking logs the first three rows have sds 1, 2 and 4, so the edge is -4, 0 and 1
+        let penalty = -2. * 0.5_f64.ln();
+        assert_eq!(result.rows[0].scores, [penalty, 25. + penalty]);
+        assert_eq!(result.rows[1].scores, [16. + penalty, 1. + penalty]);
+        assert_eq!(result.rows[2].scores, [25. + penalty, penalty]);
+        input.push_str("unused1\t1\t1\t1\nunused2\t2\t2\t2\nunused3\t3\t3\t3\n");
+    }
+    fs::write(&data, format!("{input}ignored\tbad\t1\t2\n")).unwrap();
+    let error = predict(&params, &data, &opts).err().unwrap();
+    assert!(error.to_string().contains("reading ignored"));
+}

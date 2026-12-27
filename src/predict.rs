@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use csv::StringRecord;
 
-use crate::matrix::{Matrix, moments};
+use crate::matrix::{moments, read_values, sample_ids};
 use crate::output::{RNum, write_file};
 use crate::table::{Table, number};
 
@@ -89,34 +89,85 @@ fn priors(path: &Path, groups: &[String]) -> Result<HashMap<String, Vec<f64>>> {
     Ok(p)
 }
 
+struct Measurements {
+    samples: Vec<String>,
+    values: HashMap<String, Vec<f64>>,
+    duplicates: HashSet<String>,
+}
+
+fn measurements(
+    path: &Path,
+    opts: &PredictOptions,
+    required: Option<&HashSet<String>>,
+) -> Result<Measurements> {
+    let mut table = Table::open(path)?;
+    let samples = sample_ids(&table, path)?;
+    let mut values = HashMap::new();
+    let mut duplicates = HashSet::new();
+    let mut scale = vec![f64::NAN; samples.len()];
+    let mut row = StringRecord::new();
+    let mut data = Vec::new();
+    let mut index = 0;
+    while table.read(&mut row)? {
+        let name = &row[0];
+        let keep = required.is_none_or(|genes| genes.contains(name));
+        // the r predictor uses the sd of input row k for sample k, even for unused features
+        let need_scale = opts.standardize && index < scale.len();
+        read_values(path, &row, &mut data)?;
+        if keep || need_scale {
+            if opts.log2 {
+                for x in &mut data {
+                    *x = x.log2();
+                }
+            }
+            if opts.standardize {
+                let (mu, sd) = moments(&data);
+                if need_scale {
+                    scale[index] = sd;
+                }
+                for x in &mut data {
+                    *x -= mu;
+                }
+            }
+        }
+        if keep {
+            // match() uses the first row for repeated names in a partial signature
+            if values.contains_key(name) {
+                duplicates.insert(name.to_owned());
+            } else {
+                values.insert(name.to_owned(), std::mem::take(&mut data));
+            }
+        }
+        index += 1;
+    }
+    ensure!(index > 0, "no features in {}", path.display());
+    if opts.standardize {
+        for row in values.values_mut() {
+            for (x, sd) in row.iter_mut().zip(&scale) {
+                *x /= sd;
+            }
+        }
+    }
+    Ok(Measurements {
+        samples,
+        values,
+        duplicates,
+    })
+}
+
+fn endpoints(row: &StringRecord, names: &mut HashSet<String>) {
+    for gene in row.iter().take(2) {
+        if !names.contains(gene) {
+            names.insert(gene.to_owned());
+        }
+    }
+}
+
 pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<Predictions> {
     ensure!(
         (0.0..=1.).contains(&opts.prop),
         "prop must be between zero and one"
     );
-    let mut matrix = Matrix::read(data)?;
-    if opts.log2 {
-        for x in matrix.values.iter_mut().flatten() {
-            *x = x.log2();
-        }
-    }
-    if opts.standardize {
-        let stats: Vec<_> = matrix.values.iter().map(|row| moments(row)).collect();
-        for (row, &(mu, _)) in matrix.values.iter_mut().zip(&stats) {
-            for (k, x) in row.iter_mut().enumerate() {
-                // the r predictor indexes sd by sample column after centering each feature
-                *x = (*x - mu) / stats.get(k).map_or(f64::NAN, |&(_, sd)| sd);
-            }
-        }
-    }
-    // a partial signature uses match(), so keep the first occurrence of each name
-    let mut indices = HashMap::with_capacity(matrix.names.len());
-    let mut duplicates = HashSet::new();
-    for (i, name) in matrix.names.iter().enumerate().rev() {
-        if indices.insert(name.as_str(), i).is_some() {
-            duplicates.insert(name.as_str());
-        }
-    }
     let mut params = Table::open(parameters)?;
     ensure!(
         params.header.len() >= 8
@@ -142,36 +193,53 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
         .collect::<Result<Vec<_>>>()?;
     let mut genes = HashSet::new();
     let mut row = StringRecord::new();
-    let mut scores = vec![vec![0.; labels.len()]; matrix.samples.len()];
+    // scan a small signature up front so a large assay can be streamed, keep large models single pass
+    let filter = parameters
+        .metadata()
+        .is_ok_and(|p| p.is_file() && data.metadata().is_ok_and(|d| p.len() < d.len()));
+    if filter {
+        while params.read(&mut row)? {
+            endpoints(&row, &mut genes);
+        }
+        params.rewind()?;
+    }
+    let matrix = measurements(data, opts, filter.then_some(&genes))?;
+    let mut by_class = vec![vec![0.; matrix.samples.len()]; labels.len()];
+    let mut expression = vec![0.; matrix.samples.len()];
     let mut usable = 0;
     while params.read(&mut row)? {
-        genes.insert(row[0].to_owned());
-        genes.insert(row[1].to_owned());
-        let (Some(&a), Some(&b)) = (indices.get(&row[0]), indices.get(&row[1])) else {
+        if !filter {
+            endpoints(&row, &mut genes);
+        }
+        let (Some(a), Some(b)) = (matrix.values.get(&row[0]), matrix.values.get(&row[1])) else {
             continue;
         };
         usable += 1;
         let sign = number(&row[3])?;
         let scale = number(&row[4])? + number(&row[5])?;
-        let centers = row.iter().skip(6).map(number).collect::<Result<Vec<_>>>()?;
-        for (s, sample) in scores.iter_mut().enumerate() {
-            let x = matrix.values[a][s] + sign * matrix.values[b][s];
-            for (g, mu) in centers.iter().enumerate() {
+        let denom = scale * scale;
+        for ((x, &a), &b) in expression.iter_mut().zip(a).zip(b) {
+            *x = a + sign * b;
+        }
+        // score contiguous samples together while accumulating each class in the saved edge order
+        for (field, scores) in row.iter().skip(6).zip(&mut by_class) {
+            let mu = number(field)?;
+            for (score, &x) in scores.iter_mut().zip(&expression) {
                 let diff = x - mu;
-                let term = diff * diff / (scale * scale);
+                let term = diff * diff / denom;
                 if !term.is_nan() {
-                    sample[g] += term;
+                    *score += term;
                 }
             }
         }
     }
     let matched = genes
         .iter()
-        .filter(|name| indices.contains_key(name.as_str()))
+        .filter(|name| matrix.values.contains_key(*name))
         .count();
     ensure!(usable > 0, "no complete predictive edges in test data");
     if matched == genes.len()
-        && let Some(name) = duplicates.iter().find(|&&name| genes.contains(name))
+        && let Some(name) = matrix.duplicates.iter().find(|name| genes.contains(*name))
     {
         anyhow::bail!("multiple rows for predictive feature {name}");
     }
@@ -186,8 +254,9 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
         .as_deref()
         .map(|p| priors(p, &labels))
         .transpose()?;
-    let mut rows = Vec::with_capacity(scores.len());
-    for (id, mut scores) in matrix.samples.into_iter().zip(scores) {
+    let mut rows = Vec::with_capacity(matrix.samples.len());
+    for (s, id) in matrix.samples.into_iter().enumerate() {
+        let mut scores: Vec<_> = by_class.iter().map(|values| values[s]).collect();
         let p = prior
             .as_ref()
             .map(|all| {
