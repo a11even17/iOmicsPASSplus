@@ -1,4 +1,5 @@
 mod cli {
+    pub(super) mod enrichment;
     pub(super) mod network;
 }
 use std::path::PathBuf;
@@ -27,6 +28,8 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
+    /// test pathways against genes or network edges, or adjust saved enrichment results
+    Enrich(Box<cli::enrichment::Enrichment>),
     /// calibrate or infer a graphical lasso network
     Network(Box<cli::network::Network>),
     /// discover signatures from an input_param file
@@ -176,7 +179,7 @@ fn main() -> Result<()> {
         && !name.starts_with('-')
         && !matches!(
             name,
-            "run" | "params" | "predict" | "prior" | "network" | "plot-cv" | "help"
+            "run" | "params" | "predict" | "prior" | "network" | "enrich" | "plot-cv" | "help"
         )
         && std::path::Path::new(name).is_file()
     {
@@ -196,6 +199,7 @@ fn main() -> Result<()> {
             let output = output.unwrap_or_else(|| input.with_file_name("CVplot_Penalty.pdf"));
             iomicspass::report::plot_cv(&input, &output, compact)
         }
+        Command::Enrich(args) => args.run(),
         Command::Network(args) => args.run(),
         Command::Params(params) => params.write(),
         Command::Prior {

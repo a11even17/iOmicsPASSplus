@@ -11,3 +11,4 @@
 ^RUST\.md$
 ^build\.rs$
 ^LICENSE-DejaVu$
+^src/enrichment/hgnc\.txt\.gz$

@@ -45,6 +45,7 @@ Use tab-separated text with a header and UTF-8 names. Use `NA` or an empty numer
 | --- | --- | --- |
 | `createInputParam` | `params FILE` | A parameter file for discovery |
 | `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
+| Gene and network enrichment in the app | `enrich MODE INPUT OUTPUT` | Direction-specific pathway tests, corrections and cutoffs |
 | `Plot_CrossValidation` | `plot-cv INPUT [PDF]` | Cross-validation plot from a directory or `CVerrors.txt` |
 | `createPrior` | `prior TRAIN OUTPUT` | Fitted class probabilities for training or test samples |
 | `Predict.iOmicsPASS` | `predict PARAMETERS DATA OUTPUT` | Per-sample predictions from the saved edge table |
@@ -61,6 +62,25 @@ Use `iomicspass COMMAND --help` for flags. Set `RAYON_NUM_THREADS` to limit para
 - `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. The default output directory is `iOmicsPASS/Output`.
 - Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version.
 - The main tables are `EdgesSelected_minThres.txt`, `AttributesTable.txt`, `SampleClass_Probabilities.txt` and `PredictiveEdges_Parameters.txt`. Enrichment writes up and down tables per class. See the [seeded output fixture](tests/fixtures/discovery/expected) for the complete set.
+
+### Additional enrichment tests
+
+The app has two additional tests that use different backgrounds from discovery. With a results directory and the original parameters, run either test without starting the app.
+
+```sh
+bin=target/release/iomicspass
+data=tests/fixtures/discovery
+work=$(mktemp -d)
+"$bin" enrich gene "$data/expected" "$work/genes.tsv" --group amber --params "$data/input_param" --min-genes 2
+"$bin" enrich network "$data/expected" "$work/edges.tsv" --group amber --params "$data/input_param"
+"$bin" enrich discovery "$data/expected" "$work/adjusted.tsv" --group amber --correction bonferroni
+```
+
+- `gene` counts distinct genes in the selected layer (`--layer X`, `Y` or `both`). Set `--min-genes` to change the minimum background count from five. `--class KEGG` restricts the pathway IDs tested. `--background` accepts `data` (default), `pathway`, `hgnc_all` or `hgnc_protein_product`. Alternatively, use `--custom-background FILE` with one gene per line or a tab-separated table with a header and genes in column one.
+- `network` uses all distinct unordered pairs from the supplied networks and tests pathways containing at least three of those pairs. The original `NumGene_inPathway` heading holds an edge count in this mode.
+- Both modes accept `EdgesSelected_minThres.txt` directly. Supply `--pathway`, `--x`, `--y`, `--within` and `--between` as needed to supply or override paths from `--params`. The `discovery` mode reads the saved enrichment files from a directory and retains their original additional columns.
+- Choose `--direction up`, `down` or `both` (default). Each direction is corrected separately using `--correction BH` (default), `bonferroni`, `qvalue` or `none`. The Rust implementation includes the q-value smoother and uses BH if the estimate fails. To match an R installation without the optional qvalue package, select BH.
+- The defaults are `--p-value 0.05 --fdr 0.25`. Set both to 1 for all tested pathways. If no result passes, the app returns up to 15 leading results and the CLI prints a warning. An empty test set produces a single newline.
 
 ### Clinical priors and prediction
 
@@ -94,12 +114,13 @@ Several details matter for reproducing the original behavior.
 
 `cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
 
-The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The scripts compare table bytes and report the first changed cell in each file.
+The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The scripts compare table bytes and report the first changed cell in each file.
 
 ```sh
 cargo build --release --locked
 Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress
 Rscript scripts/check-models.R target/release/iomicspass
+Rscript scripts/check-enrichment.R target/release/iomicspass --large
 Rscript scripts/check-network.R target/release/iomicspass
 cargo build --release --locked --features reference-lapack --target-dir target/reference
 Rscript scripts/check-network.R target/reference/release/iomicspass --large

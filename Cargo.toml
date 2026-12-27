@@ -11,6 +11,7 @@ arrayvec = "0.7"
 clap = { version = "4", features = ["derive"] }
 csv = "1"
 dejavu = "2.37"
+flate2 = "1"
 fontdue = { version = "0.9", default-features = false, features = ["std", "simd"] }
 getrandom = "0.4"
 icu_collator = "2"
