@@ -92,7 +92,9 @@ work=$(mktemp -d)
 
 ### Clinical priors and prediction
 
-`prior` reads an ID column, an outcome named `Group` by default and the remaining covariates. Change the outcome with `--outcome`. Text predictors are categorical. Use `--categorical batch,site` for explicit factors, including numeric codes. The fit uses complete rows and switches from binomial logistic regression to a multinomial model above two groups. `--test` accepts IDs and the same predictors with their training levels.
+`prior` reads an ID column, an outcome named `Group` by default and the remaining covariates. Change the outcome with `--outcome`. Text predictors are categorical. Use `--categorical batch,site` for explicit factors, including numeric codes. The fit uses complete rows. R counts missing outcomes when choosing between binomial logistic regression and a multinomial fit, then omits the incomplete rows and drops empty groups. `--test` accepts IDs and the same predictors with their training levels.
+
+For a multinomial fit with only two groups remaining or a single held-out sample, R writes one `y.pred` column. The CLI reproduces that file and warns that it lacks named class columns for prediction. The library retains the full matrix in `Prior.probabilities`.
 
 `predict` reads `PredictiveEdges_Parameters.txt` and a feature-by-sample table. `--log2` transforms raw values before the default standardization. Use `--no-standardize` on preprocessed data. `--prop` sets the minimum fraction of required features, by default 0.8. Only complete edges are scored. With `--prior`, supply probabilities for the samples being scored. Otherwise each class has the same prior. When the saved signature is smaller than the assay, prediction reads the signature first and keeps only the measurement rows needed to score it.
 

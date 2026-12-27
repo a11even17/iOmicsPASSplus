@@ -118,7 +118,7 @@ fn solve(columns: &mut [Vec<f64>], rhs: &mut [f64], beta: &mut [f64]) -> Result<
     Ok(())
 }
 
-pub fn fit(x: &[Vec<f64>], y: &[usize]) -> Result<(Vec<f64>, bool)> {
+pub fn fit(x: &[&[f64]], y: &[usize]) -> Result<(Vec<f64>, bool)> {
     let mut eta: Vec<_> = y
         .iter()
         .map(|&class| {
@@ -133,7 +133,7 @@ pub fn fit(x: &[Vec<f64>], y: &[usize]) -> Result<(Vec<f64>, bool)> {
     let mut beta = vec![0.; p];
     let mut old = deviance(&eta, y);
     for _ in 0..25 {
-        for (i, row) in x.iter().enumerate() {
+        for (i, &row) in x.iter().enumerate() {
             let (mu, slope) = logistic(eta[i]);
             let w = (slope * slope / (mu * (1. - mu))).sqrt();
             rhs[i] = (eta[i] + (y[i] as f64 - mu) / slope) * w;

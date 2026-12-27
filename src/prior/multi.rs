@@ -2,6 +2,19 @@ use super::dot;
 use anyhow::{Result, ensure};
 
 pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
+    // multinom uses one sigmoid output when only two levels survive the model frame
+    if probs.len() == 2 {
+        let z = dot(row, beta);
+        probs[1] = if z < -15. {
+            0.
+        } else if z > 15. {
+            1.
+        } else {
+            1. / (1. + (-z).exp())
+        };
+        probs[0] = 1. - probs[1];
+        return;
+    }
     // multinom fixes the first class at zero and fits the remaining blocks
     probs[0] = 0.;
     for (z, b) in probs[1..].iter_mut().zip(beta.chunks_exact(row.len())) {
@@ -20,7 +33,7 @@ pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
 
 fn objective(
     beta: &[f64],
-    x: &[Vec<f64>],
+    x: &[&[f64]],
     y: &[usize],
     probs: &mut [f64],
     mut gradient: Option<&mut [f64]>,
@@ -29,9 +42,11 @@ fn objective(
         g.fill(0.);
     }
     let mut loss = 0.;
-    for (row, &class) in x.iter().zip(y) {
+    for (&row, &class) in x.iter().zip(y) {
         predict(beta, row, probs);
-        loss += if probs[class] > 0. {
+        loss += if probs.len() == 2 {
+            -(probs[class] + 1e-80).ln()
+        } else if probs[class] > 0. {
             -probs[class].ln()
         } else {
             1000.
@@ -55,10 +70,11 @@ fn matvec(h: &[f64], x: &[f64], out: &mut [f64]) {
 }
 
 // use vmmin's line search and restarts so the same iteration supplies the probabilities
-pub fn fit(x: &[Vec<f64>], y: &[usize], classes: usize) -> Result<(Vec<f64>, bool)> {
+pub fn fit(x: &[&[f64]], y: &[usize], classes: usize) -> Result<(Vec<f64>, bool)> {
     let p = x[0].len();
+    let outputs = if classes == 2 { 1 } else { classes };
     ensure!(
-        (p + 1) * classes <= 1000,
+        (p + 1) * outputs <= 1000,
         "multinom exceeds the 1000 weight limit"
     );
     let n = (classes - 1) * p;

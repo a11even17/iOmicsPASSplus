@@ -166,3 +166,45 @@ fn streaming_keeps_the_original_rows_for_sample_scaling() {
     let error = predict(&params, &data, &opts).err().unwrap();
     assert!(error.to_string().contains("reading ignored"));
 }
+
+#[test]
+fn a_single_multinomial_prediction_drops_the_class_columns_only_on_disk() {
+    let dir = tempdir().unwrap();
+    let test = dir.path().join("single.tsv");
+    fs::write(&test, "ID\tb\ta\tcat\nt1\t0.003\t1.1093\t2\n").unwrap();
+    let prior = create_prior(
+        Path::new("tests/fixtures/clinical/multi.tsv"),
+        "outcome",
+        &["cat".into()],
+        Some(&test),
+    )
+    .unwrap();
+    assert!(prior.drops_dimensions());
+    assert_eq!(prior.groups, ["mid", "old", "young"]);
+    assert_eq!(prior.probabilities[0].len(), 3);
+    let output = dir.path().join("prior.tsv");
+    prior.write(&output).unwrap();
+    compare_priors(
+        &fs::read_to_string(output).unwrap(),
+        "ID\ty.pred\nt1\t0.215597217816401\nt1\t0.0487579468934029\nt1\t0.735644835290196\n",
+    );
+}
+
+#[test]
+fn a_missing_outcome_selects_the_two_level_multinom_fit() {
+    let dir = tempdir().unwrap();
+    let train = dir.path().join("train.tsv");
+    let input = include_str!("fixtures/clinical/binary.tsv").replace("s7\tA\t", "s7\tNA\t");
+    fs::write(&train, input).unwrap();
+    let prior = create_prior(&train, "outcome", &["cat".into()], None).unwrap();
+    assert!(prior.multinomial);
+    assert_eq!(prior.groups, ["A", "B"]);
+    let output = dir.path().join("prior.tsv");
+    prior.write(&output).unwrap();
+    let table = fs::read_to_string(output).unwrap();
+    let first = table.lines().take(4).collect::<Vec<_>>().join("\n");
+    compare_priors(
+        &first,
+        "ID\ty.pred\ns1\t0.538755831616133\ns2\t0.234906801076808\ns3\t0.555782065785353",
+    );
+}

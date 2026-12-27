@@ -308,6 +308,11 @@ fn main() -> Result<()> {
             if !prior.converged {
                 eprintln!("warning, the model reached its iteration limit");
             }
+            if prior.drops_dimensions() {
+                eprintln!(
+                    "warning, R writes a single y.pred column for this fit, the file has no named class columns"
+                );
+            }
             prior.write(&output)?;
             println!(
                 "{} samples, {} classes",

@@ -159,11 +159,27 @@ pub struct Prior {
     pub ids: Vec<String>,
     pub probabilities: Vec<Vec<f64>>,
     pub converged: bool,
+    pub multinomial: bool,
 }
 
 impl Prior {
+    pub fn drops_dimensions(&self) -> bool {
+        self.multinomial && (self.groups.len() == 2 || self.ids.len() == 1)
+    }
+
     pub fn write(&self, path: &Path) -> Result<()> {
         write_file(path, |out| {
+            // predict.multinom drops singleton dimensions, keep the full matrix in memory and reproduce the vector on disk
+            if self.drops_dimensions() {
+                writeln!(out, "ID\ty.pred")?;
+                for (id, probs) in self.ids.iter().zip(&self.probabilities) {
+                    let start = usize::from(self.groups.len() == 2);
+                    for &p in &probs[start..] {
+                        writeln!(out, "{id}\t{}", RNum(p))?;
+                    }
+                }
+                return Ok(());
+            }
             writeln!(out, "ID\t{}", self.groups.join("\t"))?;
             for (id, probs) in self.ids.iter().zip(&self.probabilities) {
                 write!(out, "{id}")?;
@@ -177,6 +193,31 @@ impl Prior {
     }
 }
 
+fn drop_empty_groups(groups: &mut Vec<String>, y: &mut [usize]) -> Result<()> {
+    let mut used = vec![false; groups.len()];
+    for &class in y.iter() {
+        used[class] = true;
+    }
+    ensure!(
+        used.iter().filter(|&&v| v).count() >= 2,
+        "at least two outcomes need complete training rows"
+    );
+    if used.contains(&false) {
+        // multinom removes empty classes and keeps the original order of the rest
+        let mut remap = vec![0; groups.len()];
+        for (old, label) in std::mem::take(groups).into_iter().enumerate() {
+            if used[old] {
+                remap[old] = groups.len();
+                groups.push(label);
+            }
+        }
+        for class in y {
+            *class = remap[*class];
+        }
+    }
+    Ok(())
+}
+
 pub fn create_prior(
     train: &Path,
     outcome: &str,
@@ -187,9 +228,13 @@ pub fn create_prior(
     let ycol = data.column(outcome)?;
     let outcome = data.levels(ycol, true);
     ensure!(outcome.len() >= 2, "at least two outcome levels required");
-    for name in categorical {
-        ensure!(data.column(name)? != ycol, "outcome cannot be a predictor");
-    }
+    ensure!(
+        categorical.is_empty()
+            || categorical
+                .iter()
+                .any(|name| data.column(name).is_ok_and(|i| i != ycol)),
+        "no categorical predictors found in the training data"
+    );
     let mut variables = Vec::new();
     for (i, name) in data.header.iter().enumerate().skip(1) {
         if i == ycol {
@@ -207,28 +252,30 @@ pub fn create_prior(
     let mut y = Vec::new();
     for (row, values) in data.data.iter().zip(&training) {
         if !values.is_empty() && !missing(&row[ycol]) {
-            x.push(values.clone());
+            x.push(values.as_slice());
             y.push(outcome.index(&row[ycol]).context("invalid outcome")?);
         }
     }
-    let first = data.data.iter().find_map(|row| outcome.index(&row[ycol]));
+    // createPrior counts a missing outcome as a distinct value before dropping incomplete training rows
+    let multinomial = outcome.len() > 2 || data.data.iter().any(|row| missing(&row[ycol]));
+    let first = outcome.index(&data.data[0][ycol]);
     let mut groups = outcome.labels();
-    ensure!(
-        y.iter().copied().collect::<HashSet<_>>().len() == groups.len(),
-        "some outcomes have no complete training rows"
-    );
-    let binary = groups.len() == 2;
-    let (beta, converged) = if binary {
-        binary::fit(&x, &y)?
-    } else {
+    drop_empty_groups(&mut groups, &mut y)?;
+    let (beta, converged) = if multinomial {
         multi::fit(&x, &y, groups.len())?
+    } else {
+        binary::fit(&x, &y)?
     };
     // the r wrapper labels binary columns in first-seen order even though glm sorts the factor levels
-    if binary && first == Some(1) {
+    if !multinomial && first == Some(1) {
         groups.swap(0, 1);
     }
     let (target, rows) = if let Some(path) = test {
         let target = Clinical::read(path)?;
+        ensure!(
+            target.header.len() == variables.len() + 1,
+            "expected the same predictors in training and test data"
+        );
         let rows = design(&target, &variables)?;
         (target, rows)
     } else {
@@ -240,10 +287,10 @@ pub fn create_prior(
         .map(|row| {
             let mut probs = vec![f64::NAN; groups.len()];
             if !row.is_empty() {
-                if binary {
-                    binary::predict(&beta, row, &mut probs);
-                } else {
+                if multinomial {
                     multi::predict(&beta, row, &mut probs);
+                } else {
+                    binary::predict(&beta, row, &mut probs);
                 }
             }
             probs
@@ -254,5 +301,6 @@ pub fn create_prior(
         ids,
         probabilities,
         converged,
+        multinomial,
     })
 }

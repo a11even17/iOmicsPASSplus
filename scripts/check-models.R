@@ -25,16 +25,33 @@ train <- file.path(base,"clinical.tsv")
 invisible(createPrior(clinical(train), y = "Group", outputDir = paste0(ref,"/")))
 run(exe,c("prior",train,file.path(rust,"PriorProb.txt")))
 test <- "tests/fixtures/clinical/test.tsv"
-for (kind in c("binary","multi")) {
-  train <- file.path("tests/fixtures/clinical",paste0(kind,".tsv"))
-  for (held in c(TRUE,FALSE)) {
-    invisible(createPrior(clinical(train), y = "outcome",var.cat = "cat", testFile = clinical(test),
-                          predict = held, outputDir = paste0(ref,"/"),tag = kind))
-    name <- paste0(if (held) "PriorProb_testData" else "PriorProb_",kind,".txt")
-    run(exe,c("prior",train,file.path(rust,name),"--outcome","outcome","--categorical","cat",
-              if (held) c("--test",test)))
-  }
+single <- file.path(work, "single.tsv")
+write(read(test)[1,, drop = FALSE], single)
+prior <- function(tag, train, held = NULL) {
+  invisible(createPrior(clinical(train), y = "outcome", var.cat = "cat",
+                        testFile = if (!is.null(held)) clinical(held), predict = !is.null(held),
+                        outputDir = paste0(ref, "/"), tag = tag))
+  name <- paste0(if (is.null(held)) "PriorProb_" else "PriorProb_testData", tag, ".txt")
+  run(exe, c("prior", train, file.path(rust, name), "--outcome", "outcome", "--categorical", "cat",
+             if (!is.null(held)) c("--test", held)))
 }
+for (kind in c("binary", "multi")) {
+  train <- file.path("tests/fixtures/clinical", paste0(kind, ".tsv"))
+  prior(kind, train)
+  prior(kind, train, test)
+  prior(paste0(kind, "-single"), train, single)
+  d <- read(train)
+  d$outcome[7] <- NA
+  missing <- file.path(work, "missing.tsv")
+  write(d, missing)
+  prior(paste0(kind, "-missing"), missing)
+  prior(paste0(kind, "-missing"), missing, test)
+}
+d <- read("tests/fixtures/clinical/multi.tsv")
+d$a[d$outcome == "mid"] <- NA
+write(d, missing)
+prior("empty-level", missing)
+prior("empty-level", missing, test)
 run(exe,c("run",file.path(work,"iOmicsPASS","input_param_xy"),file.path(work,"model")))
 parameters <- file.path(work,"model","PredictiveEdges_Parameters.txt")
 raw <- file.path(base,"raw_features.tsv")
