@@ -11,11 +11,14 @@ arrayvec = "0.7"
 clap = { version = "4", features = ["derive"] }
 csv = "1"
 getrandom = "0.4"
+lapack = { version = "0.20", optional = true }
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 rand_mt = "6"
 rayon = "1"
-
 tempfile = "3"
 
 [profile.release]
 lto = "thin"
+
+[features]
+reference-lapack = ["dep:lapack"]

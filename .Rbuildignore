@@ -8,3 +8,4 @@
 ^tests$
 ^src/.*\.rs$
 ^THIRD_PARTY\.md$
+^build\.rs$

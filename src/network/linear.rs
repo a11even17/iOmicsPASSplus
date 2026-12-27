@@ -1,27 +1,11 @@
-use anyhow::{Context, Result, bail};
-use nalgebra::linalg::{SVD, SymmetricEigen};
-
 use super::{Dense, glasso};
+use anyhow::{Result, bail};
 
-pub(super) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
-    let decomp = SVD::try_new(a.clone(), false, true, f64::EPSILON * 5., 10000)
-        .context("singular value decomposition did not converge")?;
-    Ok((
-        decomp.singular_values.as_slice().to_vec(),
-        decomp.v_t.unwrap().transpose(),
-    ))
-}
-
-fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
-    let eig = SymmetricEigen::try_new(a.clone(), f64::EPSILON, 10000)
-        .context("covariance eigendecomposition did not converge")?;
-    let mut order: Vec<_> = (0..a.nrows()).collect();
-    order.sort_by(|&i, &j| eig.eigenvalues[j].total_cmp(&eig.eigenvalues[i]));
-    Ok((
-        order.iter().map(|&i| eig.eigenvalues[i]).collect(),
-        eig.eigenvectors.select_columns(&order),
-    ))
-}
+#[cfg_attr(feature = "reference-lapack", path = "linear/reference.rs")]
+#[cfg_attr(not(feature = "reference-lapack"), path = "linear/native.rs")]
+mod backend;
+use backend::{eigen, is_spd, minimum};
+pub(super) use backend::{log_determinant, svd};
 
 fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
     let mut result = Dense::zeros(v.nrows(), v.nrows());
@@ -39,14 +23,23 @@ fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
 }
 
 pub(super) fn corrected(a: &Dense, training: bool) -> Result<Dense> {
-    if a.clone().cholesky().is_some() {
+    #[cfg(not(feature = "reference-lapack"))]
+    if is_spd(a) {
         return Ok(a.clone());
     }
+    #[cfg(feature = "reference-lapack")]
+    if minimum(a)? >= 0. {
+        return Ok(a.clone());
+    }
+    #[cfg(not(feature = "reference-lapack"))]
     let (values, vectors) = eigen(a)?;
+    #[cfg(not(feature = "reference-lapack"))]
     if values.iter().all(|&v| v >= 0.) {
         return Ok(a.clone());
     }
     if !training {
+        #[cfg(feature = "reference-lapack")]
+        let (values, vectors) = eigen(a)?;
         // corpcor lifts the small eigenvalues on the full sample
         let scale = values.iter().map(|x| x.abs()).fold(0., f64::max);
         let delta = 2. * a.nrows() as f64 * scale * f64::EPSILON;
@@ -61,10 +54,10 @@ pub(super) fn corrected(a: &Dense, training: bool) -> Result<Dense> {
     let mut result = (a + reconstruct(&v, &singular)) * 0.5;
     glasso::symmetrize(&mut result);
     for step in 1..=100 {
-        if result.clone().cholesky().is_some() {
+        if is_spd(&result) {
             return Ok(result);
         }
-        let min = eigen(&result)?.0[a.nrows() - 1];
+        let min = minimum(&result)?;
         let eps = if min.abs() < f64::MIN_POSITIVE {
             f64::MIN_POSITIVE
         } else {

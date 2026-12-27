@@ -83,41 +83,6 @@ fn penalties(s: &Dense, opts: &NetworkOptions) -> Result<Vec<f64>> {
     Ok(grid)
 }
 
-// CV_score calls determinant(), which uses pivoted lu instead of the scaled cholesky in huge
-fn log_determinant(precision: &Dense) -> f64 {
-    let mut a = precision.clone();
-    let n = a.nrows();
-    let mut logdet = 0.;
-    for k in 0..n {
-        let mut pivot = k;
-        for i in k + 1..n {
-            if a[(i, k)].abs() > a[(pivot, k)].abs() {
-                pivot = i;
-            }
-        }
-        if pivot != k {
-            a.swap_rows(pivot, k);
-        }
-        logdet += a[(k, k)].abs().ln();
-        let inv = 1. / a[(k, k)];
-        for i in k + 1..n {
-            a[(i, k)] *= inv;
-        }
-        for j in k + 1..n {
-            let scale = -a[(k, j)];
-            if scale != 0. {
-                let (left, right) = a.as_mut_slice().split_at_mut(j * n);
-                glasso::add_scaled(
-                    &mut right[k + 1..n],
-                    &left[k * n + k + 1..(k + 1) * n],
-                    scale,
-                );
-            }
-        }
-    }
-    logdet
-}
-
 fn held_out(precision: &Dense, test: &Dense) -> f64 {
     let mut product = vec![0.; precision.ncols()];
     let mut quadratic = 0.;
@@ -127,7 +92,7 @@ fn held_out(precision: &Dense, test: &Dense) -> f64 {
         }
         quadratic += glasso::dot(&product, col.as_slice());
     }
-    test.ncols() as f64 * log_determinant(precision) - quadratic
+    test.ncols() as f64 * linear::log_determinant(precision) - quadratic
 }
 
 fn fold(data: &Dense, opts: &NetworkOptions, grid: &[f64], k: usize) -> Result<(Vec<f64>, bool)> {
