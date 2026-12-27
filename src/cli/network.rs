@@ -118,12 +118,19 @@ impl Network {
             } => {
                 println!("{} selected lambda {lambda}", criterion.label());
             }
-            ResultKind::Network { edges, fused_edges } => {
+            ResultKind::Network {
+                edges,
+                fused_edges,
+                overlap,
+            } => {
                 println!("{edges} glasso edges");
                 let mut files = vec!["Combined_data.txt", "Estimated_Network_glasso.txt"];
                 if let Some(fused) = fused_edges {
                     println!("{fused} hybrid edges");
                     files.push("Fusednetwork_hybridmethod.txt");
+                }
+                if let Some(n) = overlap {
+                    println!("{n} overlapping edges");
                 }
                 if let Some(input) = self.input_dir {
                     std::fs::create_dir_all(&input)?;

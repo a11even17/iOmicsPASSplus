@@ -35,7 +35,8 @@ fn fixed_lambda_and_hybrid_match_reference() {
         summary.result,
         ResultKind::Network {
             edges: 11,
-            fused_edges: Some(4)
+            fused_edges: Some(4),
+            overlap: Some(3)
         }
     ));
     assert!(!summary.hit_limit);
@@ -102,4 +103,39 @@ fn invalid_grid_preserves_previous_outputs() {
     fs::write(&scores, "previous").unwrap();
     assert!(infer(&layers(), dir.path(), &opts).is_err());
     assert_eq!(fs::read_to_string(scores).unwrap(), "previous");
+}
+
+#[test]
+fn network_accuracy_and_likelihood_follow_the_r_helpers() {
+    use iomicspass::network::{assess_accuracy, log_likelihood};
+    use nalgebra::DMatrix;
+    let mut truth = DMatrix::zeros(4, 4);
+    let mut predicted = DMatrix::zeros(4, 4);
+    for i in 1..4 {
+        truth[(0, i)] = 1.;
+        predicted[(0, i)] = 1.;
+    }
+    predicted[(0, 3)] = 0.;
+    predicted[(1, 2)] = 1.;
+    let rates = assess_accuracy(&truth, &predicted).unwrap();
+    assert_eq!(rates.sensitivity, 2. / 3.);
+    assert_eq!(rates.specificity, 2. / 3.);
+    assert_eq!(rates.precision, 2. / 3.);
+    assert_eq!(rates.fallout, 1. / 3.);
+    assert_eq!(rates.mcc, 1. / 3.);
+    assert!(assess_accuracy(&predicted, &DMatrix::zeros(2, 2)).is_err());
+    let test = DMatrix::from_row_slice(3, 2, &[1., 4., 2., 2., 3., 0.]);
+    let precision = DMatrix::from_row_slice(2, 2, &[3., 1., 1., 2.]);
+    assert_eq!(
+        log_likelihood(&precision, &test, false).unwrap(),
+        -16.171686262697698
+    );
+    assert_eq!(
+        log_likelihood(&precision, &test, true).unwrap(),
+        -4.1716862626976985
+    );
+    assert_eq!(
+        log_likelihood(&DMatrix::zeros(2, 2), &test, false).unwrap(),
+        f64::NEG_INFINITY
+    );
 }

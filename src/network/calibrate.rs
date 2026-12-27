@@ -135,28 +135,38 @@ pub(super) fn calibrate(
     let n = data.nrows() as f64;
     let p = data.ncols() as f64;
     let mut hit_limit = false;
-    glasso::path(s, &grid, |idx, fit| {
-        hit_limit |= fit.hit_limit;
-        let k = fit.edges as f64;
-        let loss = -n * fit.log_likelihood;
-        let bic = loss + k * n.ln();
-        scores[idx] = Score {
-            lambda: grid[idx],
-            cv_lambda: cv_grid[idx],
-            aic: loss + 2. * k,
-            bic,
-            ebic: bic + 2. * k * p.ln(),
-            cv: 0.,
-            edges: fit.edges,
-        };
-    })?;
-
-    let folds: Vec<_> = (0..opts.folds)
-        .into_par_iter()
-        .map(|k| {
-            fold(data, opts, &cv_grid, k).with_context(|| format!("calibrating fold {}", k + 1))
-        })
-        .collect::<Result<_>>()?;
+    // the full fit and the training folds only share the input and penalty grids
+    let (full, folds) = rayon::join(
+        || {
+            glasso::path(s, &grid, |idx, fit| {
+                hit_limit |= fit.hit_limit;
+                let k = fit.edges as f64;
+                let loss = -n * fit.log_likelihood;
+                let bic = loss + k * n.ln();
+                scores[idx] = Score {
+                    lambda: grid[idx],
+                    cv_lambda: cv_grid[idx],
+                    aic: loss + 2. * k,
+                    bic,
+                    ebic: bic + 2. * k * p.ln(),
+                    cv: 0.,
+                    edges: fit.edges,
+                };
+            })
+            .map(drop)
+        },
+        || {
+            (0..opts.folds)
+                .into_par_iter()
+                .map(|k| {
+                    fold(data, opts, &cv_grid, k)
+                        .with_context(|| format!("calibrating fold {}", k + 1))
+                })
+                .collect::<Result<Vec<_>>>()
+        },
+    );
+    full?;
+    let folds = folds?;
     for (fold, limit) in folds {
         hit_limit |= limit;
         for (score, x) in scores.iter_mut().zip(fold) {

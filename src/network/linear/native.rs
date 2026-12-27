@@ -45,6 +45,9 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
         if pivot != k {
             a.swap_rows(pivot, k);
         }
+        if a[(k, k)] == 0. {
+            return f64::NEG_INFINITY;
+        }
         logdet += a[(k, k)].abs().ln();
         let inv = 1. / a[(k, k)];
         for i in k + 1..n {

@@ -91,4 +91,5 @@ check("tulip-correlation",list(Protein=x,miRNA=y),correlation = TRUE)
 if (large) {
   check("singular-calibration",list(Protein=x[1:60,],miRNA=y[1:30,]),lambda = NULL)
   check("tulip-covariance",list(Protein=x,miRNA=y))
+  check("tulip-calibration",list(Protein=x,miRNA=y),lambda = NULL)
 }

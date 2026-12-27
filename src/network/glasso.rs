@@ -166,6 +166,11 @@ fn coordinate(
     for &k in active {
         r = (-col[k]).mul_add(beta[k], r);
     }
+    shrink(r, diag, penalty)
+}
+
+#[inline]
+fn shrink(r: f64, diag: f64, penalty: f64) -> f64 {
     if r > penalty {
         (r - penalty) / diag
     } else if r < -penalty {
@@ -175,9 +180,84 @@ fn coordinate(
     }
 }
 
+#[derive(Default)]
+struct ActiveBlock {
+    values: Vec<f64>,
+    matrix: Vec<f64>,
+    sample: Vec<f64>,
+    residuals: Vec<f64>,
+}
+
+impl ActiveBlock {
+    fn refine(
+        &mut self,
+        w: &Dense,
+        s: &[f64],
+        beta: &mut [f64],
+        active: &[usize],
+        lambda: f64,
+        tol: f64,
+    ) -> f64 {
+        // most warm starts settle after a single sweep
+        let (mut change, mut mass) = (0., 0.);
+        for &j in active {
+            let col = w.column(j);
+            let r = beta[j].mul_add(col[j], s[j]);
+            let b = coordinate(col.as_slice(), beta, active, r, col[j], lambda);
+            mass += b.abs();
+            change += (b - beta[j]).abs();
+            beta[j] = b;
+        }
+        if mass == 0. || change / mass <= tol {
+            return mass;
+        }
+        // the active set stays fixed inside this loop, gather its columns once in activation order
+        self.values.clear();
+        self.sample.clear();
+        self.matrix.clear();
+        self.matrix.reserve(active.len() * active.len());
+        for &j in active {
+            self.values.push(beta[j]);
+            self.sample.push(s[j]);
+            let column = w.column(j);
+            self.matrix.extend(active.iter().map(|&k| column[k]));
+        }
+        let values = &mut self.values;
+        self.residuals.resize(active.len(), 0.);
+        let columns = self.matrix.chunks_exact(active.len());
+        for _ in 1..10000 {
+            change = 0.;
+            mass = 0.;
+            for (j, col) in columns.clone().enumerate() {
+                self.residuals[j] = values[j].mul_add(col[j], self.sample[j]);
+            }
+            for (j, col) in columns.clone().enumerate() {
+                let mut r = self.residuals[j];
+                for (&x, &b) in col[j..].iter().zip(&values[j..]) {
+                    r = (-x).mul_add(b, r);
+                }
+                let b = shrink(r, col[j], lambda);
+                mass += b.abs();
+                change += (b - values[j]).abs();
+                values[j] = b;
+                // w is symmetric, carry this term into each later residual before its turn
+                add_scaled(&mut self.residuals[j + 1..], &col[j + 1..], -b);
+            }
+            if mass == 0. || change / mass <= tol {
+                break;
+            }
+        }
+        for (&j, &x) in active.iter().zip(values.iter()) {
+            beta[j] = x;
+        }
+        mass
+    }
+}
+
 fn descend(s: &Dense, w: &mut Dense, theta: &mut Dense, lambda: f64, tol: f64) -> bool {
     let n = s.nrows();
     let mut sets = vec![Vec::new(); n];
+    let mut block = ActiveBlock::default();
     let mut mask = vec![false; n];
     let mut old = vec![0.; n];
     let mut next = vec![0.; n];
@@ -223,22 +303,7 @@ fn descend(s: &Dense, w: &mut Dense, theta: &mut Dense, lambda: f64, tol: f64) -
                 }
                 let added = active.len() != initial;
 
-                // keep the activation order, both the residuals and the stopping rule depend on it
-                for _ in 0..10000 {
-                    let mut change = 0.;
-                    mass = 0.;
-                    for &j in active.iter() {
-                        let col = w.column(j);
-                        let r = beta[j].mul_add(col[j], s[(j, i)]);
-                        let b = coordinate(col.as_slice(), beta, active, r, col[j], lambda);
-                        mass += b.abs();
-                        change += (b - beta[j]).abs();
-                        beta[j] = b;
-                    }
-                    if mass == 0. || change / mass <= tol {
-                        break;
-                    }
-                }
+                mass = block.refine(w, s.column(i).as_slice(), beta, active, lambda, tol);
                 active.retain(|&j| {
                     mask[j] = beta[j] != 0.;
                     mask[j]
@@ -332,24 +397,31 @@ fn scaled_log_det(a: &Dense) -> Result<f64> {
         log_det += d.ln();
     }
 
-    // store the cholesky factor transposed so each inner product reads two adjacent slices
-    let mut upper = Dense::zeros(n, n);
+    // update contiguous column tails, each entry still sees the pivots in the same order
+    let mut factor = Dense::zeros(n, n);
     for j in 0..n {
-        let pivot = upper.column(j).as_slice()[..j]
-            .iter()
-            .fold(1., |v, &x| (-x).mul_add(x, v));
+        factor[(j, j)] = 1.;
+        for i in j + 1..n {
+            factor[(i, j)] = a[(i, j)] * scales[i] * scales[j];
+        }
+    }
+    for j in 0..n {
+        let pivot = factor[(j, j)];
         ensure!(
             pivot > 0.,
             "glasso precision matrix is not positive definite"
         );
         let d = pivot.sqrt();
         log_det += 2. * d.ln();
-        for i in j + 1..n {
-            let mut value = a[(i, j)] * scales[i] * scales[j];
-            for k in 0..j {
-                value = (-upper[(k, i)]).mul_add(upper[(k, j)], value);
+        let (left, right) = factor.as_mut_slice().split_at_mut((j + 1) * n);
+        let tail = &mut left[j * n + j + 1..];
+        for x in tail.iter_mut() {
+            *x /= d;
+        }
+        for (k, col) in right.chunks_exact_mut(n).enumerate() {
+            if tail[k] != 0. {
+                add_scaled(&mut col[j + 1 + k..], &tail[k..], -tail[k]);
             }
-            upper[(j, i)] = value / d;
         }
     }
     Ok(log_det)
@@ -358,6 +430,40 @@ fn scaled_log_det(a: &Dense) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_sweeps_preserve_coordinate_order() {
+        let mut block = ActiveBlock::default();
+        for n in [3, 17, 6, 63] {
+            let w = Dense::from_fn(n, n, |i, j| {
+                if i == j {
+                    1.5
+                } else {
+                    ((i + j) as f64).sin() * 0.02
+                }
+            });
+            let sample: Vec<_> = (0..n).map(|i| (i as f64).cos()).collect();
+            let active: Vec<_> = (1..n).rev().filter(|j| j % 4 != 0).collect();
+            let mut expected = vec![0.; n];
+            let mut actual = expected.clone();
+            for _ in 0..10000 {
+                let (mut change, mut mass) = (0., 0.);
+                for &j in &active {
+                    let col = w.column(j);
+                    let r = f64::mul_add(expected[j], col[j], sample[j]);
+                    let b = coordinate(col.as_slice(), &expected, &active, r, col[j], 0.15);
+                    mass += b.abs();
+                    change += (b - expected[j]).abs();
+                    expected[j] = b;
+                }
+                if mass == 0. || change / mass <= 1e-8 {
+                    break;
+                }
+            }
+            block.refine(&w, &sample, &mut actual, &active, 0.15, 1e-8);
+            assert_eq!(actual, expected);
+        }
+    }
 
     #[test]
     fn singleton_at_equal_penalty_and_exact_diagonal_likelihood() {

@@ -5,6 +5,7 @@ mod glasso;
 mod heatmap;
 mod hybrid;
 mod linear;
+mod metrics;
 mod plots;
 mod tables;
 
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 pub use calibrate::Score;
 use data::Data;
+pub use metrics::{Accuracy, assess_accuracy, log_likelihood};
 pub use plots::Reports;
 type Dense = nalgebra::DMatrix<f64>;
 
@@ -91,6 +93,7 @@ pub enum ResultKind {
     Network {
         edges: usize,
         fused_edges: Option<usize>,
+        overlap: Option<usize>,
     },
 }
 
@@ -189,7 +192,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
             &partial,
             true,
         )?;
-        let fused_edges = if let Some(path) = &opts.prior {
+        let (fused_edges, overlap) = if let Some(path) = &opts.prior {
             let prior = hybrid::read_prior(path, &data)?;
             let fused = hybrid::fuse(&raw, &partial, &prior);
             let adjacency = fused.map(|v| {
@@ -208,14 +211,16 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                     Some((&prior, &fused, &adjacency)),
                 )?;
             }
-            Some(tables::network(
+            let fused_edges = tables::network(
                 &dir.join("Fusednetwork_hybridmethod.txt"),
                 inputs,
                 &data,
                 &adjacency,
                 &raw,
                 false,
-            )?)
+            )?;
+            let overlap = metrics::overlaps(&data.names, &fit.precision, &adjacency);
+            (Some(fused_edges), Some(overlap))
         } else {
             if let Some(map) = &heatmap {
                 map.panels(
@@ -226,9 +231,16 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                     None,
                 )?;
             }
-            None
+            (None, None)
         };
-        (ResultKind::Network { edges, fused_edges }, fit.hit_limit)
+        (
+            ResultKind::Network {
+                edges,
+                fused_edges,
+                overlap,
+            },
+            fit.hit_limit,
+        )
     } else {
         let (scores, limit) = calibrate::calibrate(&data.values, &raw, s, opts)?;
         let (criterion, lambda) = calibrate::choose(&scores, opts.criterion);
