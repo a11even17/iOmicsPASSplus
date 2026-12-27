@@ -9,6 +9,7 @@ use crate::output::{RNum, write_file};
 use crate::table::{Table, number};
 use anyhow::{Context, Result, ensure};
 use csv::StringRecord;
+use icu_collator::Collator;
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).fold(0., |sum, (&x, &y)| x.mul_add(y, sum))
@@ -54,22 +55,27 @@ impl Clinical {
             .filter(|&i| i > 0)
             .with_context(|| format!("missing clinical variable {name}"))
     }
-    fn levels(&self, index: usize) -> (Vec<String>, bool) {
-        let mut levels: Vec<_> = self
-            .data
-            .iter()
-            .map(|r| &r[index])
-            .filter(|v| !missing(v))
+    fn levels(&self, index: usize, categorical: bool) -> Levels {
+        let values = || self.data.iter().map(|r| &r[index]).filter(|v| !missing(v));
+        if values().all(|s| s.parse::<f64>().is_ok()) {
+            if !categorical {
+                return Levels::Continuous;
+            }
+            let mut nums: Vec<f64> = values().map(|s| s.parse().unwrap()).collect();
+            nums.sort_unstable_by(f64::total_cmp);
+            nums.dedup();
+            return Levels::Numeric(nums);
+        }
+        // r's factor order sets the reference category, even when only the case differs
+        let collator = Collator::try_new(Default::default(), Default::default())
+            .expect("built-in root collation data");
+        let mut seen = HashSet::new();
+        let mut labels: Vec<_> = values()
+            .filter(|v| seen.insert(*v))
             .map(str::to_owned)
             .collect();
-        let numeric = levels.iter().all(|s| s.parse::<f64>().is_ok());
-        if numeric {
-            levels.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse().unwrap()));
-        } else {
-            levels.sort_unstable();
-        }
-        levels.dedup();
-        (levels, numeric)
+        labels.sort_by(|a, b| collator.compare(a, b));
+        Levels::Text(labels)
     }
 }
 
@@ -79,7 +85,42 @@ fn missing(s: &str) -> bool {
 
 struct Variable {
     name: String,
-    levels: Vec<String>,
+    levels: Levels,
+}
+
+enum Levels {
+    Continuous,
+    Numeric(Vec<f64>),
+    Text(Vec<String>),
+}
+
+impl Levels {
+    fn len(&self) -> usize {
+        match self {
+            Self::Continuous => 0,
+            Self::Numeric(v) => v.len(),
+            Self::Text(v) => v.len(),
+        }
+    }
+
+    fn index(&self, s: &str) -> Option<usize> {
+        match self {
+            Self::Continuous => None,
+            Self::Text(v) => v.iter().position(|x| x == s),
+            Self::Numeric(v) => {
+                let value = s.parse::<f64>().ok()?;
+                v.iter().position(|&x| x == value)
+            }
+        }
+    }
+
+    fn labels(self) -> Vec<String> {
+        match self {
+            Self::Continuous => Vec::new(),
+            Self::Text(labels) => labels,
+            Self::Numeric(v) => v.into_iter().map(|x| RNum(x).to_string()).collect(),
+        }
+    }
 }
 
 fn design(data: &Clinical, variables: &[Variable]) -> Result<Vec<Vec<f64>>> {
@@ -96,17 +137,16 @@ fn design(data: &Clinical, variables: &[Variable]) -> Result<Vec<Vec<f64>>> {
                 if missing(value) {
                     return Ok(Vec::new());
                 }
-                if v.levels.is_empty() {
+                if matches!(v.levels, Levels::Continuous) {
                     let x = number(value)?;
                     ensure!(x.is_finite(), "invalid value for {} at {}", v.name, &row[0]);
                     values.push(x);
                 } else {
-                    ensure!(
-                        v.levels.iter().any(|s| s == value),
-                        "new level {value:?} for {}",
-                        v.name
-                    );
-                    values.extend(v.levels.iter().skip(1).map(|s| f64::from(s == value)));
+                    let code = v
+                        .levels
+                        .index(value)
+                        .with_context(|| format!("new level {value:?} for {}", v.name))?;
+                    values.extend((1..v.levels.len()).map(|i| f64::from(i == code)));
                 }
             }
             Ok(values)
@@ -145,8 +185,8 @@ pub fn create_prior(
 ) -> Result<Prior> {
     let data = Clinical::read(train)?;
     let ycol = data.column(outcome)?;
-    let (mut groups, _) = data.levels(ycol);
-    ensure!(groups.len() >= 2, "at least two outcome levels required");
+    let outcome = data.levels(ycol, true);
+    ensure!(outcome.len() >= 2, "at least two outcome levels required");
     for name in categorical {
         ensure!(data.column(name)? != ycol, "outcome cannot be a predictor");
     }
@@ -155,12 +195,8 @@ pub fn create_prior(
         if i == ycol {
             continue;
         }
-        let (mut levels, numeric) = data.levels(i);
-        if numeric && !categorical.iter().any(|s| s == name) {
-            levels.clear();
-        } else {
-            ensure!(levels.len() >= 2, "factor {name} needs at least two levels");
-        }
+        let levels = data.levels(i, categorical.iter().any(|s| s == name));
+        ensure!(levels.len() != 1, "factor {name} needs at least two levels");
         variables.push(Variable {
             name: name.to_owned(),
             levels,
@@ -172,9 +208,11 @@ pub fn create_prior(
     for (row, values) in data.data.iter().zip(&training) {
         if !values.is_empty() && !missing(&row[ycol]) {
             x.push(values.clone());
-            y.push(groups.iter().position(|s| s == &row[ycol]).unwrap());
+            y.push(outcome.index(&row[ycol]).context("invalid outcome")?);
         }
     }
+    let first = data.data.iter().find_map(|row| outcome.index(&row[ycol]));
+    let mut groups = outcome.labels();
     ensure!(
         y.iter().copied().collect::<HashSet<_>>().len() == groups.len(),
         "some outcomes have no complete training rows"
@@ -186,10 +224,7 @@ pub fn create_prior(
         multi::fit(&x, &y, groups.len())?
     };
     // the r wrapper labels binary columns in first-seen order even though glm sorts the factor levels
-    if binary
-        && let Some(first) = data.data.iter().map(|r| &r[ycol]).find(|s| !missing(s))
-        && first != groups[0]
-    {
+    if binary && first == Some(1) {
         groups.swap(0, 1);
     }
     let (target, rows) = if let Some(path) = test {

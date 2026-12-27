@@ -69,3 +69,47 @@ fn partial_signatures_check_coverage_and_keep_ties() {
     assert_eq!(result.rows[0].assigned.as_deref(), Some("tied"));
     assert_eq!(result.rows[1].assigned.as_deref(), Some("B"));
 }
+
+#[test]
+fn only_partial_signatures_resolve_duplicate_features_by_first_match() {
+    let dir = tempdir().unwrap();
+    let params = dir.path().join("model");
+    let data = dir.path().join("test");
+    fs::write(&params, "GeneA\tGeneB\tInteractionType\tSign\tSi\tSo\tA_Xikbar\tB_Xikbar\nA\tB\tWITHIN\t1\t1\t1\t1\t2\nC\tA\tWITHIN\t1\t1\t1\t1\t2\n").unwrap();
+    let opts = PredictOptions {
+        standardize: false,
+        prop: 0.6,
+        ..Default::default()
+    };
+    let input = "id\ts1\ts2\nA\t1\t2\nB\t2\t5\nA\t6\t4\n";
+    fs::write(&data, input).unwrap();
+    let result = predict(&params, &data, &opts).unwrap();
+    assert_eq!(result.rows[0].scores[0], 1. - 2. * 0.5_f64.ln());
+    fs::write(&data, format!("{input}C\t3\t2\n")).unwrap();
+    let err = predict(&params, &data, &opts).err().unwrap();
+    assert!(
+        err.to_string()
+            .contains("multiple rows for predictive feature A")
+    );
+}
+
+#[test]
+fn clinical_levels_follow_r_collation_and_numeric_factor_codes() {
+    let dir = tempdir().unwrap();
+    let train = dir.path().join("clinical.tsv");
+    let rows = include_str!("fixtures/clinical/multi.tsv")
+        .replace("old", "Old")
+        .replace("young", "Young");
+    fs::write(&train, rows).unwrap();
+    let test = dir.path().join("clinical-test.tsv");
+    let rows = include_str!("fixtures/clinical/test.tsv").replacen("\t2\n", "\t2.0\n", 1);
+    fs::write(&test, rows).unwrap();
+    let prior = create_prior(&train, "outcome", &["cat".into()], Some(&test)).unwrap();
+    assert_eq!(prior.groups, ["mid", "Old", "Young"]);
+    let output = dir.path().join("priors.tsv");
+    prior.write(&output).unwrap();
+    let expected = include_str!("fixtures/clinical/multi-test.txt")
+        .replace("old", "Old")
+        .replace("young", "Young");
+    assert_eq!(fs::read_to_string(&output).unwrap(), expected);
+}

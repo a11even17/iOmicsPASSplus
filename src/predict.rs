@@ -109,12 +109,14 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
             }
         }
     }
-    let indices: HashMap<_, _> = matrix
-        .names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| (name.as_str(), i))
-        .collect();
+    // a partial signature uses match(), so keep the first occurrence of each name
+    let mut indices = HashMap::with_capacity(matrix.names.len());
+    let mut duplicates = HashSet::new();
+    for (i, name) in matrix.names.iter().enumerate().rev() {
+        if indices.insert(name.as_str(), i).is_some() {
+            duplicates.insert(name.as_str());
+        }
+    }
     let mut params = Table::open(parameters)?;
     ensure!(
         params.header.len() >= 8
@@ -168,6 +170,11 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
         .filter(|name| indices.contains_key(name.as_str()))
         .count();
     ensure!(usable > 0, "no complete predictive edges in test data");
+    if matched == genes.len()
+        && let Some(name) = duplicates.iter().find(|&&name| genes.contains(name))
+    {
+        anyhow::bail!("multiple rows for predictive feature {name}");
+    }
     ensure!(
         matched as f64 / genes.len() as f64 >= opts.prop,
         "only {matched} of {} features found, below the requested proportion {}",
@@ -190,6 +197,11 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
             .transpose()?;
         for (g, score) in scores.iter_mut().enumerate() {
             let prob = p.map_or(1. / labels.len() as f64, |v| v[g]);
+            ensure!(
+                prob.is_finite() && prob >= 0.,
+                "invalid prior for {id} in {}",
+                labels[g]
+            );
             let prob = if prob == 0. { 1e-10 } else { prob };
             *score -= 2. * prob.ln();
         }
