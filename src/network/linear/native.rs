@@ -1,6 +1,7 @@
 mod bidiagonal;
 mod cholesky;
 mod dqds;
+mod fallback;
 mod householder;
 mod mrrr;
 mod sterf;
@@ -24,7 +25,8 @@ pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
         return Ok((vec![a[(0, 0)]], Dense::identity(1, 1)));
     }
     let t = tridiagonal::reduce(a.clone());
-    let (mut values, mut vectors) = mrrr::eigen(&t.d, &t.e)?;
+    let (mut values, mut vectors) =
+        mrrr::eigen(&t.d, &t.e).or_else(|_| fallback::eigen(&t.d, &t.e))?;
     let panel = householder::Panel {
         v: &t.a,
         offset: 1,
@@ -36,6 +38,7 @@ pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
             *v *= 1. / t.scale;
         }
     }
+    tridiagonal::sort(&mut values, &mut vectors);
     values.reverse();
     for i in 0..n / 2 {
         vectors.swap_columns(i, n - 1 - i);
@@ -55,14 +58,12 @@ pub(super) fn minimum(a: &Dense) -> Result<f64> {
     if a.nrows() == 1 {
         return Ok(a[(0, 0)]);
     }
-    let tridiagonal::Tridiagonal {
-        mut d,
-        mut e,
-        scale,
-        ..
-    } = tridiagonal::reduce(a.clone());
-    sterf::values(&mut d, &mut e)?;
-    Ok(d.into_iter().fold(f64::INFINITY, f64::min) * (1. / scale))
+    let t = tridiagonal::reduce(a.clone());
+    let mut values = t.d.clone();
+    if sterf::values(&mut values, &mut t.e.clone()).is_err() {
+        values = fallback::values(&t.d, &t.e)?.0;
+    }
+    Ok(values.into_iter().fold(f64::INFINITY, f64::min) * (1. / t.scale))
 }
 
 // CV_score calls determinant(), which uses pivoted lu instead of the scaled cholesky in huge
@@ -80,13 +81,21 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
         if pivot != k {
             a.swap_rows(pivot, k);
         }
-        if a[(k, k)] == 0. {
+        let diag = a[(k, k)];
+        if diag == 0. {
             return f64::NEG_INFINITY;
         }
-        logdet += a[(k, k)].abs().ln();
-        let inv = 1. / a[(k, k)];
-        for i in k + 1..n {
-            a[(i, k)] *= inv;
+        logdet += diag.abs().ln();
+        if diag.abs() >= f64::MIN_POSITIVE {
+            let inv = 1. / diag;
+            for i in k + 1..n {
+                a[(i, k)] *= inv;
+            }
+        } else {
+            // dgetrf2 divides directly when the reciprocal could overflow
+            for i in k + 1..n {
+                a[(i, k)] /= diag;
+            }
         }
         for j in k + 1..n {
             let scale = -a[(k, j)];
@@ -240,6 +249,37 @@ mod tests {
         assert_eq!(w[0], 4.000000000000002e204);
         assert_eq!(v[(12, 1)], 0.19585727096863983);
         assert_eq!(v[(12, 11)], -0.3439883333546755);
+    }
+
+    #[test]
+    fn inverse_iteration_recovers_a_cluster_that_mrrr_cannot_split() {
+        let d = [1e-8, 0., 1e-30, 0., 1e-16];
+        let e = [1e-10, 1e-13, 1., 0.1];
+        assert!(mrrr::eigen(&d, &e).is_err());
+        let a = Dense::from_fn(5, 5, |i, j| match i.abs_diff(j) {
+            0 => d[i],
+            1 => e[i.min(j)],
+            _ => 0.,
+        });
+        let (values, vectors) = eigen(&a).unwrap();
+        assert_eq!(
+            values,
+            [
+                1.004987562112089,
+                1.0000999944859174e-8,
+                1.831867990631513e-16,
+                -1.0000777983520973e-12,
+                -1.004987562112089
+            ]
+        );
+        assert_eq!(vectors[(1, 2)], -0.009947909606002763);
+        assert_eq!(vectors[(4, 2)], 0.9949879491774244);
+    }
+
+    #[test]
+    fn a_subnormal_pivot_can_have_a_finite_log_determinant() {
+        let a = Dense::from_column_slice(2, 2, &[f64::from_bits(64), f64::from_bits(32), 1., 1.]);
+        assert_eq!(log_determinant(&a), -740.9743360185814);
     }
 
     #[test]

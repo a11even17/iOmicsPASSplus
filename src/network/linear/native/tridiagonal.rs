@@ -114,3 +114,32 @@ pub(super) fn reduce(mut a: Dense) -> Tridiagonal {
         scale,
     }
 }
+
+// dlarnv uses a 48 bit state with four base 4096 digits
+pub(super) fn random() -> impl FnMut() -> f64 {
+    let mut seed = 0x001001001001_u64;
+    move || {
+        seed = seed.wrapping_mul(33952834046453) & ((1 << 48) - 1);
+        seed as f64 / ((1_u64 << 47) as f64) - 1.
+    }
+}
+
+// dstemr and dsyevr use selection sort, swapping a tied pair can change the final correction
+pub(super) fn sort(values: &mut [f64], vectors: &mut Dense) {
+    if values.is_sorted() {
+        return;
+    }
+    let n = values.len();
+    for i in 0..n {
+        let mut index = i;
+        for j in i + 1..n {
+            if values[j] < values[index] {
+                index = j;
+            }
+        }
+        if index != i {
+            values.swap(i, index);
+            vectors.swap_columns(i, index);
+        }
+    }
+}

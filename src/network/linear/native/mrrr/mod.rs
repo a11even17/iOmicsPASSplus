@@ -260,19 +260,7 @@ fn solve(d: &[f64], e: &[f64], scale: f64) -> Result<(Vec<f64>, Dense)> {
             *x *= 1. / scale;
         }
     }
-    // keep the same tie order as dstemr for roots from different blocks
-    for i in 0..n {
-        let mut index = i;
-        for j in i + 1..n {
-            if values[j] < values[index] {
-                index = j;
-            }
-        }
-        if index != i {
-            values.swap(i, index);
-            vectors.swap_columns(i, index);
-        }
-    }
+    super::tridiagonal::sort(&mut values, &mut vectors);
     Ok((values, vectors))
 }
 

@@ -122,11 +122,7 @@ fn edge(d: &[f64], e: &[f64], bounds: Bounds, pivot: f64, index: usize) -> Resul
 
 // dlarnv starts from four base 4096 digits set to one for each block
 fn perturb(d: &mut [f64], l: &mut [f64]) {
-    let mut seed = 0x001001001001_u64;
-    let mut next = || {
-        seed = seed.wrapping_mul(33952834046453) & ((1 << 48) - 1);
-        seed as f64 / ((1_u64 << 47) as f64) - 1.
-    };
+    let mut next = super::super::tridiagonal::random();
     let last = d.len() - 1;
     for v in &mut d[..last] {
         *v *= 1. + 8. * EPS * next();
