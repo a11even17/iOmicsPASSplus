@@ -1,5 +1,6 @@
 // coordinate descent and convergence checks follow huge 2.0.1, see THIRD_PARTY.md
 use super::Dense;
+use crate::math;
 use anyhow::{Result, ensure};
 
 pub(super) struct Fit {
@@ -147,7 +148,7 @@ fn solve(s: &Dense, lambda: f64, previous: Option<Fit>) -> Result<Fit> {
             }
             covariance[(i, i)] = d;
             precision[(i, i)] = 1. / d;
-            total.log_det -= d.ln();
+            total.log_det -= math::ln(d);
             total.trace += s[(i, i)] / d;
         }
     }
@@ -480,7 +481,7 @@ fn scaled_log_det(a: &Dense) -> Result<f64> {
         let d = a[(i, i)];
         ensure!(d > 0. && d.is_finite(), "non-positive precision diagonal");
         scales.push(1. / d.sqrt());
-        log_det += d.ln();
+        log_det += math::ln(d);
     }
 
     // update contiguous column tails, each entry still sees the pivots in the same order
@@ -498,7 +499,7 @@ fn scaled_log_det(a: &Dense) -> Result<f64> {
             "glasso precision matrix is not positive definite"
         );
         let d = pivot.sqrt();
-        log_det += 2. * d.ln();
+        log_det += 2. * math::ln(d);
         let (left, right) = factor.as_mut_slice().split_at_mut((j + 1) * n);
         let tail = &mut left[j * n + j + 1..];
         for x in tail.iter_mut() {

@@ -1,3 +1,4 @@
+use crate::math;
 use std::io::Write;
 use std::path::Path;
 
@@ -233,7 +234,7 @@ fn adjust(d: f64, neighbors: [&[usize]; 2], value: impl Fn(usize) -> f64) -> f64
     if prop < 0.5 || d * avg < 0. {
         return d;
     }
-    let exp = ((prop - 0.5) / 0.2).exp();
+    let exp = math::exp((prop - 0.5) / 0.2);
     ((2. * exp) / (1. + exp)).mul_add(avg, d)
 }
 

@@ -1,4 +1,5 @@
 use super::{EPS, Result, Roots, Transform, ensure};
+use crate::math;
 
 struct Estimate {
     twist: usize,
@@ -139,7 +140,7 @@ impl Transform<'_> {
         let gap = lgap.min(rgap);
         let gap_tol = if k == 0 || k == n - 1 { 0. } else { EPS * gap };
         let saved = std::mem::replace(&mut roots.gap[k], gap);
-        let tolerance = 4. * (n as f64).ln() * EPS;
+        let tolerance = 4. * math::ln(n as f64) * EPS;
         let mut twist = None;
         let (mut bisect, mut used_bisection, mut updated) = (false, false, false);
         let mut best = (f64::INFINITY, lambda);

@@ -1,6 +1,7 @@
 use super::{
     Dense, EPS, Result, add_scaled, householder, qr, rotation::Rotation, secular::Equation,
 };
+use crate::math;
 
 pub(super) const LEAF: usize = 25;
 
@@ -34,7 +35,7 @@ pub(super) fn solve(d: &mut [f64], e: &mut [f64]) -> Result<Dense> {
             let levels = if size <= LEAF {
                 0
             } else {
-                ((size as f64 / (LEAF + 1) as f64).ln() / 2_f64.ln()) as usize + 1
+                (math::ln(size as f64 / (LEAF + 1) as f64) / std::f64::consts::LN_2) as usize + 1
             };
             let block = divide(&mut d[start..end], &mut e[start..end - 1], levels)?;
             v.view_mut((start, start), (size, size)).copy_from(&block.v);

@@ -1,3 +1,4 @@
+use crate::math;
 use std::io::Write;
 use std::path::Path;
 
@@ -86,7 +87,7 @@ impl Prepared {
         }
         for (&s, row) in test.iter().zip(scores.chunks_exact_mut(k)) {
             for (g, class) in row.iter_mut().enumerate() {
-                let prior = 2. * self.samples.prior(s, g, true).ln();
+                let prior = 2. * math::ln(self.samples.prior(s, g, true));
                 for score in class {
                     *score -= prior;
                 }

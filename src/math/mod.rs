@@ -1,0 +1,180 @@
+// the exp table rounds down, so its middle entry is one step below sqrt(2)
+#[allow(clippy::approx_constant)]
+mod tables;
+
+use std::f64::consts::LOG2_E;
+
+const FRACTION: u64 = (1 << 52) - 1;
+const ONE: u64 = 1023 << 52;
+const HEAD: u64 = !((1 << 27) - 1);
+
+// a single ulp in a link function can change every iteration after it, use the same reduction on all cpus
+pub(crate) fn exp(x: f64) -> f64 {
+    if x.is_nan() {
+        return x;
+    }
+    if x >= 709.7827128933841 {
+        return f64::INFINITY;
+    }
+    if x <= -745.25 {
+        return 0.;
+    }
+
+    // split x into steps of ln(2) / 128, keeping the rounding error in the remainder
+    let step = 128. * LOG2_E;
+    let scaled = x * step;
+    let bin = scaled.floor();
+    let tail = x.mul_add(2.6054750388391722e-15, x.mul_add(step, -scaled));
+    let fraction = scaled - bin;
+    let (base, offset) = tables::EXP[(bin as i64 & 127) as usize];
+    let r = fraction + (offset + tail);
+    let a = r.mul_add(fraction + 990.1681116930791, 344055.6218268417);
+    let b = r.mul_add(fraction - 68.92659198669341, 404678.88273443305);
+    let adjustment = r * 3.889343406648989e-14 * a * b;
+    let exponent = bin as i64 >> 7;
+    if exponent >= -1022 {
+        let value = adjustment.mul_add(base, base);
+        return f64::from_bits(value.to_bits().wrapping_add_signed(exponent << 52));
+    }
+    // round once at the precision of the subnormal result
+    let small = f64::from_bits(base.to_bits().wrapping_add_signed((exponent + 1022) << 52));
+    let sum = 1. + small;
+    let error = small - (sum - 1.);
+    (sum + small.mul_add(adjustment, error) - 1.) * f64::MIN_POSITIVE
+}
+
+struct Bin {
+    m: f64,
+    i: usize,
+    exponent: i32,
+}
+
+impl Bin {
+    fn new(mut x: f64) -> Self {
+        let mut offset = 0;
+        if x < f64::MIN_POSITIVE {
+            x *= (1_u64 << 54) as f64;
+            offset = -54;
+        }
+        let raw = x.to_bits();
+        let m = raw & FRACTION;
+        // the upper half of the table already includes one factor of two
+        let i = ((m + (1 << 44)) >> 45) as usize;
+        Self {
+            i,
+            m: f64::from_bits(m | ONE),
+            exponent: (raw >> 52) as i32 - 1023 + offset + i32::from(i >= 64),
+        }
+    }
+
+    fn split(&self, reciprocal: f64) -> (f64, f64) {
+        // near one the leading terms cancel, so keep the low part of the product
+        let product = self.m * reciprocal;
+        let z = product - 1.;
+        let hi = f64::from_bits(z.to_bits() & HEAD);
+        (hi, self.m.mul_add(reciprocal, -product) + (z - hi))
+    }
+
+    fn natural(&self, error: f64) -> f64 {
+        let (inv, hi, lo) = tables::LN[self.i];
+        let z = self.m.mul_add(inv, -1.);
+        let extra = if error == 0. {
+            0.
+        } else {
+            let scale = (1023 - self.exponent + i32::from(self.i >= 64)).max(0) as u64;
+            error * inv * f64::from_bits(scale << 52)
+        };
+        let r = z + extra;
+        let tail = remainder(z, r, -0.18519546837240045, 0.14286095752552966);
+        if self.exponent == 0 {
+            let (a, b) = self.split(inv);
+            return (a + hi) + (b + extra + lo + tail);
+        }
+        let k = self.exponent as f64;
+        let upper = k.mul_add(0.6931471526622772, hi);
+        let lower = k.mul_add(2.7897668087737545e-8, lo);
+        upper + (r + (lower + tail))
+    }
+}
+
+// the two quadratics are shared by the natural and base two log polynomials
+fn remainder(z: f64, r: f64, intercept: f64, slope: f64) -> f64 {
+    let a = z.mul_add(slope, intercept);
+    let b = r.mul_add(z + 1.3773968685260196, 1.6167920880961428);
+    let c = r.mul_add(z - 1.247722084649018, 1.6698808086292567);
+    r * r * a * b * c
+}
+
+pub(crate) fn ln(x: f64) -> f64 {
+    if x > 0. && x.is_finite() {
+        Bin::new(x).natural(0.)
+    } else {
+        x.ln()
+    }
+}
+
+pub(crate) fn ln_1p(x: f64) -> f64 {
+    if x <= -1. || !x.is_finite() {
+        return x.ln_1p();
+    }
+    if x.abs() <= 1. / (1 << 27) as f64 {
+        return (-0.5 * x).mul_add(x, x);
+    }
+    let sum = 1. + x;
+    Bin::new(sum).natural(x - (sum - 1.))
+}
+
+pub(crate) fn log2(x: f64) -> f64 {
+    if x <= 0. || !x.is_finite() {
+        return x.log2();
+    }
+    let bin = Bin::new(x);
+    let (inv, base) = tables::LOG2[bin.i];
+    let z = bin.m.mul_add(inv, -1.);
+    let tail = remainder(z, z, -0.267180583815971, 0.20610479495873046);
+    if bin.exponent != 0 {
+        let hi = f64::from_bits(base.to_bits() & HEAD);
+        return (bin.exponent as f64 + hi) + z.mul_add(LOG2_E, base - hi + tail);
+    }
+    let (a, b) = bin.split(inv);
+    let leading = a * 1.4426950216293335;
+    let sum = base + leading;
+    let delta = leading - (sum - base);
+    let low = b.mul_add(1.4426950216293335, z * 1.9259629911266175e-8);
+    sum + (low + delta + tail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reference_rounding_is_the_same_on_intel_and_arm() {
+        // these inputs differ by one ulp between the two macos math libraries
+        assert_eq!(exp(1.9889414712380238), 7.307794156433341);
+        assert_eq!(exp(-14.41043157094721), 5.516061338702622e-7);
+        assert_eq!(exp(0.6156691498426868), 1.850894711175845);
+        assert_eq!(ln(0.5247321766239973), -0.6448672863198875);
+        assert_eq!(log2(0.36831680143754875), -1.440980885003059);
+        assert_eq!(ln_1p(0.7784759911347493), 0.5757568128127231);
+    }
+
+    #[test]
+    fn exponent_limits_and_values_next_to_one() {
+        assert_eq!(exp(0.), 1.);
+        assert_eq!(exp(710.), f64::INFINITY);
+        assert_eq!(exp(-745.), f64::from_bits(1));
+        assert_eq!(exp(-746.), 0.);
+        assert_eq!(ln(1.), 0.);
+        assert_eq!(ln(0.), f64::NEG_INFINITY);
+        assert_eq!(ln(1. + f64::EPSILON), f64::EPSILON.next_down());
+        assert_eq!(log2(f64::from_bits(1)), -1074.);
+        assert_eq!(log2(f64::MIN_POSITIVE), -1022.);
+        assert_eq!(ln_1p(-1.), f64::NEG_INFINITY);
+        assert_eq!(ln_1p(-0.).to_bits(), (-0_f64).to_bits());
+        assert_eq!(ln_1p(1e-28), 1e-28);
+        assert!(ln(-1.).is_nan());
+        assert!(ln_1p(-2.).is_nan());
+        assert!(exp(f64::NAN).is_nan());
+    }
+}

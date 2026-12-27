@@ -1,4 +1,5 @@
 use super::{Dense, glasso};
+use crate::math;
 use anyhow::{Result, bail};
 
 #[cfg(any(test, not(feature = "reference-lapack")))]
@@ -57,7 +58,7 @@ pub(super) fn correction(a: &Dense, training: bool) -> Result<Option<Dense>> {
         let eps = if min.abs() < f64::MIN_POSITIVE {
             f64::MIN_POSITIVE
         } else {
-            2f64.powf(min.abs().log2().floor()) * f64::EPSILON
+            2f64.powf(math::log2(min.abs()).floor()) * f64::EPSILON
         };
         let shift = -min * (step * step) as f64 + eps;
         for j in 0..result.ncols() {

@@ -1,3 +1,4 @@
+use crate::math;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -117,7 +118,7 @@ fn measurements(
         if keep || need_scale {
             if opts.log2 {
                 for x in &mut data {
-                    *x = x.log2();
+                    *x = math::log2(*x);
                 }
             }
             if opts.standardize {
@@ -272,10 +273,11 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
                 labels[g]
             );
             let prob = if prob == 0. { 1e-10 } else { prob };
-            *score -= 2. * prob.ln();
+            *score -= 2. * math::ln(prob);
         }
         let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let mut probabilities: Vec<_> = scores.iter().map(|x| (-0.5 * (x - max)).exp()).collect();
+        let mut probabilities: Vec<_> =
+            scores.iter().map(|x| math::exp(-0.5 * (x - max))).collect();
         let sum: f64 = probabilities.iter().filter(|p| !p.is_nan()).sum();
         for value in &mut probabilities {
             *value /= sum;

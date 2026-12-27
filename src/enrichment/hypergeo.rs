@@ -1,3 +1,5 @@
+use crate::math;
+
 // r's phyper(k - 1, K, N - K, n, lower.tail = FALSE), discovery uses boost instead
 pub(super) fn upper(total: usize, members: usize, draws: usize, hits: usize) -> f64 {
     if draws > total || members > total {
@@ -47,8 +49,8 @@ fn binomial(x: f64, n: f64, p: f64, q: f64) -> f64 {
     }
     let log_mass =
         stirling(n) - stirling(x) - stirling(n - x) - deviance(x, n * p) - deviance(n - x, n * q);
-    let scale = 1.8378770664093456 + x.ln() + (-x / n).ln_1p();
-    (log_mass - 0.5 * scale).exp()
+    let scale = 1.8378770664093456 + math::ln(x) + math::ln_1p(-x / n);
+    math::exp(log_mass - 0.5 * scale)
 }
 
 fn pow1p(x: f64, n: f64) -> f64 {
@@ -59,7 +61,7 @@ fn pow1p(x: f64, n: f64) -> f64 {
         3 => x.mul_add(x.mul_add(x + 3., 3.), 1.),
         4 => x.mul_add(x.mul_add(x.mul_add(x + 4., 6.), 4.), 1.),
         _ if (1. + x) - 1. == x => (1. + x).powf(n),
-        _ => (n * x.ln_1p()).exp(),
+        _ => math::exp(n * math::ln_1p(x)),
     }
 }
 
@@ -79,7 +81,7 @@ fn deviance(x: f64, mean: f64) -> f64 {
         }
         return 2. * sum;
     }
-    let log = (x / mean).ln();
+    let log = math::ln(x / mean);
     if x > mean {
         x.mul_add(log - 1., mean)
     } else {

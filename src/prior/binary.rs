@@ -1,3 +1,4 @@
+use crate::math;
 use anyhow::{Result, ensure};
 
 use super::dot;
@@ -9,7 +10,7 @@ fn logistic(eta: f64) -> (f64, f64) {
     } else if eta > 30. {
         1. / f64::EPSILON
     } else {
-        eta.exp()
+        math::exp(eta)
     };
     let p = x / (1. + x);
     let slope = if eta.abs() > 30. {
@@ -26,7 +27,7 @@ fn deviance(eta: &[f64], y: &[usize]) -> f64 {
         .map(|(&z, &label)| {
             let p = logistic(z).0;
             let likelihood = if label == 1 { p } else { 1. - p };
-            2. * (1. / likelihood).ln()
+            2. * math::ln(1. / likelihood)
         })
         .sum()
 }
@@ -123,7 +124,7 @@ pub fn fit(x: &[&[f64]], y: &[usize]) -> Result<(Vec<f64>, bool)> {
         .iter()
         .map(|&class| {
             let mu = (class as f64 + 0.5) / 2.;
-            (mu / (1. - mu)).ln()
+            math::ln(mu / (1. - mu))
         })
         .collect();
     let n = x.len();

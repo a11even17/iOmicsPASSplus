@@ -1,3 +1,4 @@
+use crate::math;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -144,7 +145,7 @@ impl Prepared {
         }
         for (&s, row) in samples.iter().zip(scores.chunks_exact_mut(k)) {
             for (g, val) in row.iter_mut().enumerate() {
-                *val -= 2. * self.samples.prior(s, g, false).ln();
+                *val -= 2. * math::ln(self.samples.prior(s, g, false));
             }
         }
         scores
@@ -175,7 +176,7 @@ impl Prepared {
                 let max = row.iter().copied().fold(0., f64::max);
                 let mut total = 0.;
                 for (p, &score) in prob.iter_mut().zip(row) {
-                    *p = (-0.5 * (score - max)).exp();
+                    *p = math::exp(-0.5 * (score - max));
                     total += *p;
                 }
                 let mut best = 0;

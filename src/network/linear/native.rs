@@ -9,6 +9,7 @@ mod svd;
 mod tridiagonal;
 
 use super::{Dense, glasso};
+use crate::math;
 use anyhow::{Result, ensure};
 
 pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
@@ -93,7 +94,7 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
         if diag == 0. {
             return f64::NEG_INFINITY;
         }
-        logdet += diag.abs().ln();
+        logdet += math::ln(diag.abs());
         if diag.abs() >= f64::MIN_POSITIVE {
             let inv = 1. / diag;
             for i in k + 1..n {

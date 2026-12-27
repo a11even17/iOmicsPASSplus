@@ -1,5 +1,6 @@
 // dsyevr falls back to dstebz and dstein if the clustered roots won't separate
 use super::{Dense, glasso, householder, tridiagonal};
+use crate::math;
 use anyhow::{Result, ensure};
 
 const EPS: f64 = f64::EPSILON;
@@ -51,7 +52,8 @@ fn bisect(d: &[f64], e: &[f64], squares: &[f64], pivot: f64, w: &mut [f64]) -> R
     lo = (-pivot).mul_add(2.1, (-pad).mul_add(n as f64, lo));
     hi = pivot.mul_add(2.1, pad.mul_add(n as f64, hi));
     let tol = pivot.max(EPS * lo.abs().max(hi.abs()));
-    let limit = (((hi - lo + pivot).ln() - pivot.ln()) / std::f64::consts::LN_2) as usize + 2;
+    let limit =
+        ((math::ln(hi - lo + pivot) - math::ln(pivot)) / std::f64::consts::LN_2) as usize + 2;
     let mut intervals = vec![(lo, hi, 0, n, 0)];
     while let Some((lo, hi, first, last, depth)) = intervals.pop() {
         let mid = 0.5 * (lo + hi);

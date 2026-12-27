@@ -4,6 +4,7 @@ pub mod table;
 pub use config::Config;
 pub mod discovery;
 pub mod enrichment;
+mod math;
 mod matrix;
 pub mod network;
 mod output;

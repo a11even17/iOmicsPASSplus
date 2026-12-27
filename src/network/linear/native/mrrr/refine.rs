@@ -1,4 +1,5 @@
 use super::{EPS, Result, Roots, Transform, ensure};
+use crate::math;
 use std::ops::Range;
 
 struct Interval {
@@ -64,7 +65,7 @@ impl Interval {
 }
 
 fn iterations(diameter: f64, pivot: f64) -> usize {
-    (((diameter + pivot).ln() - pivot.ln()) / 2_f64.ln()) as usize + 2
+    ((math::ln(diameter + pivot) - math::ln(pivot)) / std::f64::consts::LN_2) as usize + 2
 }
 
 impl Transform<'_> {

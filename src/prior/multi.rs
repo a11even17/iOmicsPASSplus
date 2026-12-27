@@ -1,4 +1,5 @@
 use super::dot;
+use crate::math;
 use anyhow::{Result, ensure};
 
 pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
@@ -10,7 +11,7 @@ pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
         } else if z > 15. {
             1.
         } else {
-            1. / (1. + (-z).exp())
+            1. / (1. + math::exp(-z))
         };
         probs[0] = 1. - probs[1];
         return;
@@ -23,7 +24,7 @@ pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
     let max = probs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut sum = 0.;
     for p in probs.iter_mut() {
-        *p = (*p - max).exp();
+        *p = math::exp(*p - max);
         sum += *p;
     }
     for p in probs {
@@ -45,9 +46,9 @@ fn objective(
     for (&row, &class) in x.iter().zip(y) {
         predict(beta, row, probs);
         loss += if probs.len() == 2 {
-            -(probs[class] + 1e-80).ln()
+            -math::ln(probs[class] + 1e-80)
         } else if probs[class] > 0. {
-            -probs[class].ln()
+            -math::ln(probs[class])
         } else {
             1000.
         };

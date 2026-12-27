@@ -1,5 +1,6 @@
 // these are the same standard lapack calls used by eigen, svd, chol and determinant in r
 use super::Dense;
+use crate::math;
 use anyhow::{Result, ensure};
 
 fn symmetric(a: &Dense, vectors: bool) -> Result<(Vec<f64>, Dense)> {
@@ -152,5 +153,5 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
     if info != 0 {
         return f64::NEG_INFINITY;
     }
-    scratch.diagonal().iter().map(|d| d.abs().ln()).sum()
+    scratch.diagonal().iter().map(|d| math::ln(d.abs())).sum()
 }

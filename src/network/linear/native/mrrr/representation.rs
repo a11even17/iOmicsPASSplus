@@ -1,4 +1,5 @@
 use super::{Bounds, EPS, Factors, Problem, Result, Roots, dqds, ensure};
+use crate::math;
 
 impl Problem<'_> {
     pub(super) fn initial(&self, start: usize, end: usize) -> Result<(Factors, Roots)> {
@@ -64,7 +65,7 @@ impl Problem<'_> {
                 *v = -*v;
             }
         }
-        let tol = (n as f64).ln() * 4. * EPS;
+        let tol = math::ln(n as f64) * 4. * EPS;
         let error: Vec<_> = shifted.iter().map(|x| tol * x.abs()).collect();
         let mut gap = vec![0.; n];
         for i in 0..n - 1 {
@@ -90,7 +91,7 @@ fn edge(d: &[f64], e: &[f64], bounds: Bounds, pivot: f64, index: usize) -> Resul
     let margin = 2. * norm * EPS;
     let mut left = (-margin).mul_add(d.len() as f64, bounds.lower) - 4. * pivot;
     let mut right = margin.mul_add(d.len() as f64, bounds.upper) + 4. * pivot;
-    let mut remaining = ((norm + pivot).ln() - pivot.ln()) / 2_f64.ln() + 3.;
+    let mut remaining = (math::ln(norm + pivot) - math::ln(pivot)) / std::f64::consts::LN_2 + 3.;
     loop {
         let mid = 0.5 * (left + right);
         let width = (right - left).abs();

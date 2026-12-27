@@ -1,3 +1,4 @@
+use crate::math;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
@@ -61,7 +62,7 @@ impl Data {
                             "cannot take log of {x} for {name}, use --no-log for preprocessed input"
                         );
                     }
-                    *value = if opts.log_transform { x.ln() } else { x };
+                    *value = if opts.log_transform { math::ln(x) } else { x };
                 }
                 ensure!(
                     missing * 2 <= n,

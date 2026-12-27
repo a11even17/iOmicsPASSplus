@@ -1,4 +1,5 @@
 use super::{Criterion, Dense, NetworkOptions, data::covariance, glasso, linear};
+use crate::math;
 use crate::output::{RNum, write_file};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
@@ -75,11 +76,13 @@ fn penalties(s: &Dense, opts: &NetworkOptions) -> Result<Vec<f64>> {
         max > 0.,
         "unable to infer a lambda grid from the identity matrix"
     );
-    let (from, to) = (max.ln(), (max * 0.1).ln());
+    let (from, to) = (math::ln(max), math::ln(max * 0.1));
     let step = (to - from) / (count - 1).max(1) as f64;
-    let mut grid: Vec<_> = (0..count).map(|i| (from + i as f64 * step).exp()).collect();
+    let mut grid: Vec<_> = (0..count)
+        .map(|i| math::exp(from + i as f64 * step))
+        .collect();
     if count > 1 {
-        grid[count - 1] = to.exp();
+        grid[count - 1] = math::exp(to);
     }
     Ok(grid)
 }
@@ -144,13 +147,13 @@ pub(super) fn calibrate(
                 hit_limit |= fit.hit_limit;
                 let k = fit.edges as f64;
                 let loss = -n * fit.log_likelihood;
-                let bic = loss + k * n.ln();
+                let bic = loss + k * math::ln(n);
                 scores[idx] = Score {
                     lambda: grid[idx],
                     cv_lambda: cv_grid[idx],
                     aic: loss + 2. * k,
                     bic,
-                    ebic: bic + 2. * k * p.ln(),
+                    ebic: bic + 2. * k * math::ln(p),
                     cv: 0.,
                     edges: fit.edges,
                 };

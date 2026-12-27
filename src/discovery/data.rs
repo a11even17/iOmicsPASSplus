@@ -1,3 +1,4 @@
+use crate::math;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
@@ -224,7 +225,7 @@ impl Assay {
                     counts[samples.class[s]] += 1;
                     // match the order of operations in the data frame reader
                     values[s] = if log {
-                        x.ln() / std::f64::consts::LN_2
+                        math::ln(x) / std::f64::consts::LN_2
                     } else {
                         x
                     };
