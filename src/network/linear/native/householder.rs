@@ -1,9 +1,14 @@
+use super::{
+    Dense,
+    glasso::{add_scaled, dot},
+};
+
 // the reference blas scales the two tails separately before summing squares
 const fn power(exponent: i32) -> f64 {
     f64::from_bits(((exponent + 1023) as u64) << 52)
 }
 
-fn norm(x: &[f64]) -> f64 {
+pub(super) fn norm(x: &[f64]) -> f64 {
     const UP: f64 = power(537);
     const DOWN: f64 = power(-538);
     let (mut small, mut mid, mut large) = (0., 0., 0.);
@@ -81,11 +86,6 @@ pub(super) fn reflector(x: &mut [f64]) -> f64 {
     *alpha = beta;
     tau
 }
-
-use super::{
-    Dense,
-    glasso::{add_scaled, dot},
-};
 
 // for dlarf1f the first element of v is implicit and added after the dot product
 pub(super) fn apply(v: &[f64], tau: f64, column: &mut [f64], rowwise: bool) {
@@ -171,15 +171,15 @@ impl Panel<'_> {
         tau: &[f64],
         start: usize,
         end: usize,
-        c: &mut Dense,
+        c: &mut [f64],
         transpose: bool,
     ) {
         let k = end - start;
         let mut t = Dense::zeros(k, k);
         self.triangular(tau, start, end, &mut t, start);
         let mut work = vec![0.; k];
-        for mut column in c.column_iter_mut() {
-            let x = &mut column.as_mut_slice()[self.offset..];
+        for column in c.chunks_exact_mut(self.v.nrows()) {
+            let x = &mut column[self.offset..];
             for (j, w) in work.iter_mut().enumerate() {
                 *w = self.product(x, start + j, end);
             }
@@ -231,7 +231,13 @@ impl Panel<'_> {
             }
         } else {
             for start in (0..tau.len()).step_by(width).rev() {
-                self.block(tau, start, (start + width).min(tau.len()), c, false);
+                self.block(
+                    tau,
+                    start,
+                    (start + width).min(tau.len()),
+                    c.as_mut_slice(),
+                    false,
+                );
             }
         }
     }

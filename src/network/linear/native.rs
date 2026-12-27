@@ -1,21 +1,17 @@
+mod bidiagonal;
 mod cholesky;
 mod dqds;
 mod householder;
 mod mrrr;
 mod sterf;
+mod svd;
 mod tridiagonal;
 
 use super::{Dense, glasso};
-use anyhow::{Context, Result, ensure};
-use nalgebra::linalg::SVD;
+use anyhow::{Result, ensure};
 
 pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
-    let decomp = SVD::try_new(a.clone(), false, true, f64::EPSILON * 5., 10000)
-        .context("singular value decomposition did not converge")?;
-    Ok((
-        decomp.singular_values.as_slice().to_vec(),
-        decomp.v_t.unwrap().transpose(),
-    ))
+    svd::decompose(a)
 }
 
 pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
@@ -111,11 +107,15 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
 mod tests {
     use super::*;
 
-    fn gram(n: usize) -> Dense {
-        let x = Dense::from_fn(n, 4, |i, j| {
+    fn measurements(m: usize, n: usize) -> Dense {
+        Dense::from_fn(m, n, |i, j| {
             let (i, j) = (i + 1, j + 1);
             ((i * 13 + j * 7 + i * j * 5) % 19) as f64 - 9.
-        });
+        })
+    }
+
+    fn gram(n: usize) -> Dense {
+        let x = measurements(n, 4);
         &x * x.transpose()
     }
 
@@ -161,6 +161,69 @@ mod tests {
             assert_eq!(
                 (d[0], d[n - 1], v[(0, 0)], v[(n - 1, n - 1)]),
                 (first, last, x, y)
+            );
+        }
+    }
+
+    #[test]
+    fn thin_svd_matches_r_on_both_sides_of_the_divide_and_conquer_cutoff() {
+        for (m, n, first, last, x, y) in [
+            (
+                5,
+                5,
+                20.95257195197271,
+                6.165721031397937e-16,
+                0.5419221082442407,
+                -0.4999999999999998,
+            ),
+            (
+                5,
+                17,
+                30.2332155877944,
+                12.594223901918578,
+                0.0028171236502179246,
+                -0.24002621339925206,
+            ),
+            (
+                16,
+                6,
+                28.56910289736163,
+                15.37559374904773,
+                -0.020213403121637715,
+                0.6338737234947375,
+            ),
+            (
+                26,
+                26,
+                59.27058298156807,
+                4.113958398422707e-15,
+                0.31794990362282555,
+                -0.08078477610456766,
+            ),
+            (
+                133,
+                135,
+                253.69628866157603,
+                5.325169652481324e-15,
+                0.1412552427712891,
+                -0.00482418857492898,
+            ),
+            (
+                257,
+                129,
+                347.83189855319273,
+                5.942710373302594e-15,
+                0.10221728273439622,
+                -0.003613996388631252,
+            ),
+        ] {
+            let (s, v) = svd(&measurements(m, n)).unwrap();
+            let k = m.min(n);
+            assert_eq!(v.shape(), (n, k));
+            assert_eq!(
+                (s[0], s[k - 1], v[(0, 0)], v[(n - 1, k - 1)]),
+                (first, last, x, y),
+                "{m} by {n}"
             );
         }
     }

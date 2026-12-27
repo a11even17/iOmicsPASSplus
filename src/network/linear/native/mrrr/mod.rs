@@ -1,5 +1,8 @@
 // the all-eigenpairs path in dstemr, each split gets its own shifted ldl factorization
+mod cluster;
+mod refine;
 mod representation;
+mod vector;
 
 use super::{Dense, dqds};
 use anyhow::{Result, ensure};
@@ -108,9 +111,6 @@ fn relative_accuracy(d: &[f64], e: &[f64]) -> bool {
     true
 }
 
-mod refine;
-mod vector;
-
 struct Transform<'a> {
     factors: &'a Factors,
     ld: Vec<f64>,
@@ -143,8 +143,6 @@ impl Roots {
         self.values[i + 1] - self.error[i + 1] - self.values[i] - self.error[i]
     }
 }
-
-mod cluster;
 
 impl Problem<'_> {
     fn block(&self, start: usize, end: usize, vectors: &mut Dense) -> Result<Vec<f64>> {
