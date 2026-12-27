@@ -12,6 +12,9 @@ pub mod prior;
 pub mod report;
 mod stats;
 pub mod summary;
+mod tulip;
+
+pub use tulip::export_tulip;
 
 // cargo builds the executable, init only needs to set up the project folders
 pub fn init(directory: &std::path::Path) -> anyhow::Result<()> {

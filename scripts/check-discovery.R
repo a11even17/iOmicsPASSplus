@@ -35,7 +35,11 @@ dll <- build()
 assign("_iOmicsPASSplus_iOmicsPASS_core", getNativeSymbolInfo("_iOmicsPASSplus_iOmicsPASS_core", dll))
 source("R/RcppExports.R")
 source("R/Main.R")
+# use the same working directory so even the absolute paths in the parameters have to match
+run(exe, c("export-tulip", work))
+stopifnot(file.rename(file.path(work, "iOmicsPASS"), file.path(work, "standalone-inputs")))
 run(file.path(R.home("bin"), "Rscript"), c("scripts/export-tulip.R", work))
+run("python3", c("scripts/compare-output.py", file.path(work, "iOmicsPASS"), file.path(work, "standalone-inputs")))
 
 # compare the generated parameters as well as the analysis they drive
 base <- file.path(normalizePath(work), "iOmicsPASS")

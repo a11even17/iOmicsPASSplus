@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 arrayvec = "0.7"
+bzip2 = "0.6"
 clap = { version = "4", features = ["derive"] }
 csv = "1"
 dejavu = "2.37"

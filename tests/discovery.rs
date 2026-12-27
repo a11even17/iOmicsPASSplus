@@ -276,3 +276,17 @@ fn init_keeps_existing_files_and_legacy_params_round_trip() {
     assert!(!cfg.standardize[0]);
     assert_eq!(cfg.block_size, 1_000_000);
 }
+
+#[test]
+fn exporting_the_example_keeps_existing_inputs() {
+    let dir = tempdir().unwrap();
+    iomicspass::init(dir.path()).unwrap();
+    let base = dir.path().join("iOmicsPASS");
+    let file = base.join("inputFiles/dataX.txt");
+    fs::write(&file, "my data").unwrap();
+    let error = iomicspass::export_tulip(dir.path()).unwrap_err();
+    assert!(error.to_string().contains("dataX.txt"));
+    assert_eq!(fs::read_to_string(file).unwrap(), "my data");
+    assert!(!base.join("input_param_x").exists());
+    assert!(!base.join("inputFiles/dataY.txt").exists());
+}

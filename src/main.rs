@@ -25,6 +25,8 @@ enum Command {
         #[arg(default_value = ".")]
         directory: PathBuf,
     },
+    /// unpack the bundled tulip inputs and the three example parameter files
+    ExportTulip { directory: PathBuf },
     /// plot cross-validation results from CVerrors.txt
     PlotCv {
         input: PathBuf,
@@ -216,6 +218,7 @@ fn main() -> Result<()> {
             name,
             "run"
                 | "init"
+                | "export-tulip"
                 | "params"
                 | "predict"
                 | "prior"
@@ -231,6 +234,12 @@ fn main() -> Result<()> {
     }
     match Cli::parse_from(args).command {
         Command::Init { directory } => iomicspass::init(&directory),
+        Command::ExportTulip { directory } => {
+            for path in iomicspass::export_tulip(&directory)? {
+                println!("{}", path.display());
+            }
+            Ok(())
+        }
         Command::PlotCv {
             input,
             output,
