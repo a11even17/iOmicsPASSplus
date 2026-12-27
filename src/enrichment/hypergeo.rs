@@ -1,4 +1,4 @@
-use crate::math;
+use crate::math::{self, Fma};
 
 // r's phyper(k - 1, K, N - K, n, lower.tail = FALSE), discovery uses boost instead
 pub(super) fn upper(total: usize, members: usize, draws: usize, hits: usize) -> f64 {
@@ -36,7 +36,7 @@ pub(super) fn upper(total: usize, members: usize, draws: usize, hits: usize) -> 
     if swap {
         mass * (1. + sum)
     } else {
-        (-mass).mul_add(1. + sum, 0.5) + 0.5
+        (-mass).fma(1. + sum, 0.5) + 0.5
     }
 }
 
@@ -57,9 +57,9 @@ fn pow1p(x: f64, n: f64) -> f64 {
     match n as usize {
         0 => 1.,
         1 => x + 1.,
-        2 => x.mul_add(x + 2., 1.),
-        3 => x.mul_add(x.mul_add(x + 3., 3.), 1.),
-        4 => x.mul_add(x.mul_add(x.mul_add(x + 4., 6.), 4.), 1.),
+        2 => x.fma(x + 2., 1.),
+        3 => x.fma(x.fma(x + 3., 3.), 1.),
+        4 => x.fma(x.fma(x.fma(x + 4., 6.), 4.), 1.),
         _ if (1. + x) - 1. == x => (1. + x).powf(n),
         _ => math::exp(n * math::ln_1p(x)),
     }
@@ -83,9 +83,9 @@ fn deviance(x: f64, mean: f64) -> f64 {
     }
     let log = math::ln(x / mean);
     if x > mean {
-        x.mul_add(log - 1., mean)
+        x.fma(log - 1., mean)
     } else {
-        x.mul_add(log, mean) - x
+        x.fma(log, mean) - x
     }
 }
 

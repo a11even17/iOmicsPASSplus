@@ -1,4 +1,5 @@
 // dlasq2 through dlasq6, restricted to positive qd arrays and ieee arithmetic
+use crate::math::Fma;
 use anyhow::{Result, ensure};
 
 const EPS: f64 = f64::EPSILON;
@@ -53,7 +54,7 @@ fn pair(mut big: f64, off: f64, mut small: f64) -> (f64, f64) {
         let den = if s <= t {
             t * (1. + (1. + s / t).sqrt())
         } else {
-            t.sqrt().mul_add((t + s).sqrt(), t)
+            t.sqrt().fma((t + s).sqrt(), t)
         };
         let top = big + (small * (off / den) + off);
         small *= big / top;
@@ -156,7 +157,7 @@ fn solve(z: &mut [Entry]) -> Result<()> {
                 flipped = true;
             }
         }
-        state.min[0] = -(-2. * qmin.sqrt()).mul_add(emax.sqrt(), qmin).max(0.);
+        state.min[0] = -(-2. * qmin.sqrt()).fma(emax.sqrt(), qmin).max(0.);
         let mut p = 0;
         let mut remaining = 100 * (end - start);
         while end > start {
@@ -318,14 +319,14 @@ impl State {
             } else if i < n - 3 {
                 let r = next / sum;
                 v.e[1 - p] = v.e[p] * r;
-                d = d.mul_add(r, -self.tau);
+                d = d.fma(r, -self.tau);
                 if self.tau == 0. && d < threshold {
                     d = 0.;
                 }
             } else {
                 // the last two steps divide before multiplying and feed the next shift estimate
                 v.e[1 - p] = next * (v.e[p] / sum);
-                d = next.mul_add(d / sum, -self.tau);
+                d = next.fma(d / sum, -self.tau);
             }
             if i < n - 3 {
                 emin = emin.min(v.e[1 - p]);
@@ -359,13 +360,13 @@ impl State {
                 let a2 = b.q[p] + b.e[p];
                 let gap2 = m2 - a2 - m2 * 0.25;
                 let gap1 = if gap2 > b2 {
-                    (-b2 / gap2).mul_add(b2, a2 - d)
+                    (-b2 / gap2).fma(b2, a2 - d)
                 } else {
                     a2 - d - (b1 + b2)
                 };
                 if gap1 > b1 {
                     self.kind = -2;
-                    (-b1 / gap1).mul_add(b1, d).max(0.5 * min)
+                    (-b1 / gap1).fma(b1, d).max(0.5 * min)
                 } else {
                     self.kind = -3;
                     let mut s = (d - b1).max(0.);
@@ -422,7 +423,7 @@ impl State {
             }
             0 => {
                 self.g = match self.kind {
-                    -6 => THIRD.mul_add(1. - self.g, self.g),
+                    -6 => THIRD.fma(1. - self.g, self.g),
                     -18 => 0.25 * THIRD,
                     _ => 0.25,
                 };
@@ -454,19 +455,19 @@ impl State {
                     }
                 }
                 let r = (1.05 * sum).sqrt();
-                let a2 = self.min[removed] / r.mul_add(r, 1.);
+                let a2 = self.min[removed] / r.fma(r, 1.);
                 let delta = if removed == 1 {
                     0.5 * m2 - a2
                 } else {
-                    (-c.q[p].sqrt()).mul_add(c.e[p].sqrt(), b.q[p] + c.e[p]) - a2
+                    (-c.q[p].sqrt()).fma(c.e[p].sqrt(), b.q[p] + c.e[p]) - a2
                 };
                 let s = if delta > r * a2 {
-                    a2 * (-1.01 * a2 * (r / delta)).mul_add(r, 1.)
+                    a2 * (-1.01 * a2 * (r / delta)).fma(r, 1.)
                 } else {
                     if removed == 1 {
                         self.kind = -8;
                     }
-                    a2 * (-1.01_f64).mul_add(r, 1.)
+                    a2 * (-1.01_f64).fma(r, 1.)
                 };
                 s.max(THIRD * self.min[removed])
             }

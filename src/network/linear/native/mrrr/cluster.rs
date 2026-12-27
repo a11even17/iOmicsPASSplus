@@ -1,4 +1,5 @@
 use super::{EPS, Factors, Result, Roots, Transform, ensure};
+use crate::math::Fma;
 use std::ops::Range;
 
 struct Candidate {
@@ -26,7 +27,7 @@ impl Transform<'_> {
             if i < self.ld.len() {
                 let v = self.ld[i] / x;
                 l.push(v);
-                s = (s * v).mul_add(self.factors.l[i], -shift);
+                s = (s * v).fma(self.factors.l[i], -shift);
             }
         }
         Candidate {
@@ -81,7 +82,7 @@ impl Transform<'_> {
                     } else {
                         l[i].abs()
                     };
-                    norm = product.mul_add(product, norm);
+                    norm = product.fma(product, norm);
                     max = max.max((d[i] * product).abs());
                 }
                 if max / (self.diameter * norm.sqrt()) <= 8. {
@@ -118,7 +119,7 @@ impl Transform<'_> {
         for i in range {
             let old = roots.shifted[i];
             roots.shifted[i] -= child.shift;
-            roots.error[i] += (3. * EPS).mul_add(old.abs(), 4. * EPS * roots.shifted[i].abs());
+            roots.error[i] += (3. * EPS).fma(old.abs(), 4. * EPS * roots.shifted[i].abs());
         }
         child.shift += self.factors.shift;
         Ok(child)

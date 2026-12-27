@@ -1,5 +1,5 @@
 use super::{Bounds, EPS, Factors, Problem, Result, Roots, dqds, ensure};
-use crate::math;
+use crate::math::{self, Fma};
 
 impl Problem<'_> {
     pub(super) fn initial(&self, start: usize, end: usize) -> Result<(Factors, Roots)> {
@@ -25,7 +25,7 @@ impl Problem<'_> {
         let size = self.d.len() as f64;
         let mut shift = if positive { left } else { right };
         let mut step = (width * EPS)
-            .mul_add(size, 2. * self.pivot)
+            .fma(size, 2. * self.pivot)
             .max(2. * EPS * shift.abs());
         let mut diag = vec![0.; n];
         let mut l = vec![0.; n - 1];
@@ -33,7 +33,7 @@ impl Problem<'_> {
             diag[0] = d[0] - shift;
             for i in 0..n - 1 {
                 l[i] = e[i] * (1. / diag[i]);
-                diag[i + 1] = (-l[i]).mul_add(e[i], d[i + 1] - shift);
+                diag[i + 1] = (-l[i]).fma(e[i], d[i + 1] - shift);
             }
             if diag
                 .iter()
@@ -47,7 +47,7 @@ impl Problem<'_> {
             );
             if attempt == 5 {
                 let edge = if positive { bounds.lower } else { bounds.upper };
-                shift = (-sign * 2. * width * EPS).mul_add(size, edge) - sign * 4. * self.pivot;
+                shift = (-sign * 2. * width * EPS).fma(size, edge) - sign * 4. * self.pivot;
             } else {
                 shift -= sign * step;
                 step *= 2.;
@@ -89,8 +89,8 @@ impl Problem<'_> {
 fn edge(d: &[f64], e: &[f64], bounds: Bounds, pivot: f64, index: usize) -> Result<f64> {
     let norm = bounds.lower.abs().max(bounds.upper.abs());
     let margin = 2. * norm * EPS;
-    let mut left = (-margin).mul_add(d.len() as f64, bounds.lower) - 4. * pivot;
-    let mut right = margin.mul_add(d.len() as f64, bounds.upper) + 4. * pivot;
+    let mut left = (-margin).fma(d.len() as f64, bounds.lower) - 4. * pivot;
+    let mut right = margin.fma(d.len() as f64, bounds.upper) + 4. * pivot;
     let mut remaining = (math::ln(norm + pivot) - math::ln(pivot)) / std::f64::consts::LN_2 + 3.;
     loop {
         let mid = 0.5 * (left + right);
@@ -98,7 +98,7 @@ fn edge(d: &[f64], e: &[f64], bounds: Bounds, pivot: f64, index: usize) -> Resul
         if width < (4. * pivot).max(EPS.sqrt() * left.abs().max(right.abs())) {
             let sign = if index == 1 { -1. } else { 1. };
             let x = mid + sign * 0.5 * width;
-            return Ok((sign * 100. * EPS).mul_add(x.abs(), x));
+            return Ok((sign * 100. * EPS).fma(x.abs(), x));
         }
         ensure!(remaining > 0., "failed to bracket a covariance eigenvalue");
         remaining -= 1.;

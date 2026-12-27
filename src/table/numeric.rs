@@ -1,3 +1,5 @@
+use crate::math::Fma;
+
 // read.delim goes through r_strtod5, rounding the digits as it reads them can change a singular fit
 pub(crate) fn parse(s: &str) -> Option<f64> {
     let (negative, bytes) = sign(s.trim().as_bytes());
@@ -38,7 +40,7 @@ fn decimal(bytes: &[u8]) -> Option<f64> {
     let mut value = 0_f64;
     let mut i = 0;
     while i < bytes.len() && bytes[i].is_ascii_digit() {
-        value = value.mul_add(10., (bytes[i] - b'0') as f64);
+        value = value.fma(10., (bytes[i] - b'0') as f64);
         i += 1;
     }
     let mut digits = i as i64;
@@ -47,7 +49,7 @@ fn decimal(bytes: &[u8]) -> Option<f64> {
         i += 1;
         let start = i;
         while i < bytes.len() && bytes[i].is_ascii_digit() {
-            value = value.mul_add(10., (bytes[i] - b'0') as f64);
+            value = value.fma(10., (bytes[i] - b'0') as f64);
             i += 1;
         }
         digits += (i - start) as i64;
@@ -95,7 +97,7 @@ fn hexadecimal(bytes: &[u8]) -> Option<f64> {
                 exp = exponent(&bytes[i + 1..])?;
                 break;
             }
-            _ => value = value.mul_add(16., (b as char).to_digit(16)? as f64),
+            _ => value = value.fma(16., (b as char).to_digit(16)? as f64),
         }
         digits += 1;
         if let Some(bits) = &mut fraction {

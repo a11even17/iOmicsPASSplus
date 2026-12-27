@@ -1,3 +1,5 @@
+use crate::math::Fma;
+
 // the discovery code uses a numeric sentinel, including in its mean and sd helpers
 pub const NA: f64 = 1e6;
 
@@ -43,7 +45,7 @@ impl<'a> Observations<'a> {
         for (&x, &y) in self.values.iter().zip(other.values) {
             if x != NA && y != NA {
                 let (dx, dy) = (x - self.center, y - other.center);
-                xy = dx.mul_add(dy, xy);
+                xy = dx.fma(dy, xy);
                 xx += dx * dx;
                 yy += dy * dy;
             }

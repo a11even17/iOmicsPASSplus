@@ -4,6 +4,30 @@ mod tables;
 
 use std::f64::consts::LOG2_E;
 
+pub(crate) trait Fma {
+    fn fma(self, factor: f64, addend: f64) -> f64;
+}
+
+impl Fma for f64 {
+    // on msvc without hardware fma the runtime can round the product before the sum
+    #[inline]
+    fn fma(self, factor: f64, addend: f64) -> f64 {
+        #[cfg(target_env = "msvc")]
+        {
+            libm::fma(self, factor, addend)
+        }
+        #[cfg(not(target_env = "msvc"))]
+        {
+            self.mul_add(factor, addend)
+        }
+    }
+}
+
+// the nonzero finite powers of ten run from 1e-323 to 1e308
+pub(crate) fn pow10(power: i32) -> f64 {
+    tables::POW10[(power + 323) as usize]
+}
+
 const FRACTION: u64 = (1 << 52) - 1;
 const ONE: u64 = 1023 << 52;
 const HEAD: u64 = !((1 << 27) - 1);
@@ -24,23 +48,23 @@ pub(crate) fn exp(x: f64) -> f64 {
     let step = 128. * LOG2_E;
     let scaled = x * step;
     let bin = scaled.floor();
-    let tail = x.mul_add(2.6054750388391722e-15, x.mul_add(step, -scaled));
+    let tail = x.fma(2.6054750388391722e-15, x.fma(step, -scaled));
     let fraction = scaled - bin;
     let (base, offset) = tables::EXP[(bin as i64 & 127) as usize];
     let r = fraction + (offset + tail);
-    let a = r.mul_add(fraction + 990.1681116930791, 344055.6218268417);
-    let b = r.mul_add(fraction - 68.92659198669341, 404678.88273443305);
+    let a = r.fma(fraction + 990.1681116930791, 344055.6218268417);
+    let b = r.fma(fraction - 68.92659198669341, 404678.88273443305);
     let adjustment = r * 3.889343406648989e-14 * a * b;
     let exponent = bin as i64 >> 7;
     if exponent >= -1022 {
-        let value = adjustment.mul_add(base, base);
+        let value = adjustment.fma(base, base);
         return f64::from_bits(value.to_bits().wrapping_add_signed(exponent << 52));
     }
     // round once at the precision of the subnormal result
     let small = f64::from_bits(base.to_bits().wrapping_add_signed((exponent + 1022) << 52));
     let sum = 1. + small;
     let error = small - (sum - 1.);
-    (sum + small.mul_add(adjustment, error) - 1.) * f64::MIN_POSITIVE
+    (sum + small.fma(adjustment, error) - 1.) * f64::MIN_POSITIVE
 }
 
 struct Bin {
@@ -72,12 +96,12 @@ impl Bin {
         let product = self.m * reciprocal;
         let z = product - 1.;
         let hi = f64::from_bits(z.to_bits() & HEAD);
-        (hi, self.m.mul_add(reciprocal, -product) + (z - hi))
+        (hi, self.m.fma(reciprocal, -product) + (z - hi))
     }
 
     fn natural(&self, error: f64) -> f64 {
         let (inv, hi, lo) = tables::LN[self.i];
-        let z = self.m.mul_add(inv, -1.);
+        let z = self.m.fma(inv, -1.);
         let extra = if error == 0. {
             0.
         } else {
@@ -91,17 +115,17 @@ impl Bin {
             return (a + hi) + (b + extra + lo + tail);
         }
         let k = self.exponent as f64;
-        let upper = k.mul_add(0.6931471526622772, hi);
-        let lower = k.mul_add(2.7897668087737545e-8, lo);
+        let upper = k.fma(0.6931471526622772, hi);
+        let lower = k.fma(2.7897668087737545e-8, lo);
         upper + (r + (lower + tail))
     }
 }
 
 // the two quadratics are shared by the natural and base two log polynomials
 fn remainder(z: f64, r: f64, intercept: f64, slope: f64) -> f64 {
-    let a = z.mul_add(slope, intercept);
-    let b = r.mul_add(z + 1.3773968685260196, 1.6167920880961428);
-    let c = r.mul_add(z - 1.247722084649018, 1.6698808086292567);
+    let a = z.fma(slope, intercept);
+    let b = r.fma(z + 1.3773968685260196, 1.6167920880961428);
+    let c = r.fma(z - 1.247722084649018, 1.6698808086292567);
     r * r * a * b * c
 }
 
@@ -118,7 +142,7 @@ pub(crate) fn ln_1p(x: f64) -> f64 {
         return x.ln_1p();
     }
     if x.abs() <= 1. / (1 << 27) as f64 {
-        return (-0.5 * x).mul_add(x, x);
+        return (-0.5 * x).fma(x, x);
     }
     let sum = 1. + x;
     Bin::new(sum).natural(x - (sum - 1.))
@@ -130,23 +154,32 @@ pub(crate) fn log2(x: f64) -> f64 {
     }
     let bin = Bin::new(x);
     let (inv, base) = tables::LOG2[bin.i];
-    let z = bin.m.mul_add(inv, -1.);
+    let z = bin.m.fma(inv, -1.);
     let tail = remainder(z, z, -0.267180583815971, 0.20610479495873046);
     if bin.exponent != 0 {
         let hi = f64::from_bits(base.to_bits() & HEAD);
-        return (bin.exponent as f64 + hi) + z.mul_add(LOG2_E, base - hi + tail);
+        return (bin.exponent as f64 + hi) + z.fma(LOG2_E, base - hi + tail);
     }
     let (a, b) = bin.split(inv);
     let leading = a * 1.4426950216293335;
     let sum = base + leading;
     let delta = leading - (sum - base);
-    let low = b.mul_add(1.4426950216293335, z * 1.9259629911266175e-8);
+    let low = b.fma(1.4426950216293335, z * 1.9259629911266175e-8);
     sum + (low + delta + tail)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_product_and_sum_round_only_once() {
+        let x = std::hint::black_box(1.3492610375989473_f64);
+        assert_eq!(
+            x.fma(-1.8615986524716674, -1.665973888995539),
+            -4.1777564184222635
+        );
+    }
 
     #[test]
     fn the_reference_rounding_is_the_same_on_intel_and_arm() {

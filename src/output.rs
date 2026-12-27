@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use crate::math::pow10;
 use anyhow::{Context, Result};
 use arrayvec::ArrayString;
 
@@ -101,11 +102,11 @@ impl Display for RNum {
         let mut power = r.log10().floor() as i32;
         let shift = 14 - power;
         let mut scaled = if (0..=22).contains(&shift) {
-            r * 10f64.powi(shift)
+            r * pow10(shift)
         } else if shift >= 308 {
-            r * 1e303 / 10f64.powf((303 - shift) as f64)
+            r * 1e303 / pow10(303 - shift)
         } else {
-            r / 10f64.powf(-shift as f64)
+            r / pow10(-shift)
         };
         if scaled < 1e14 {
             scaled *= 10.;
@@ -122,9 +123,7 @@ impl Display for RNum {
             power += 1;
         }
         let mut left = power + 1;
-        if (1..=22).contains(&power)
-            && r < 10f64.powi(power) - 0.5 / 10f64.powi((15 - power).max(0))
-        {
+        if (1..=22).contains(&power) && r < pow10(power) - 0.5 / pow10((15 - power).max(0)) {
             left -= 1;
         }
         let right = (digits - left).max(0);
@@ -171,6 +170,9 @@ mod tests {
             (0.0001, "1e-04"),
             (-0., "0"),
             (1e-150, "1e-150"),
+            (9.007765046553406e-149, "9.00776504655341e-149"),
+            (9.999999999999995e36, "1e+37"),
+            (1.000000000000005e37, "1.00000000000001e+37"),
             (-0.00001234567, "-1.234567e-05"),
             (1.234_567_891_234_568, "1.23456789123457"),
             (0.000123456789123456, "0.000123456789123456"),

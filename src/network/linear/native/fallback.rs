@@ -1,6 +1,6 @@
 // dsyevr falls back to dstebz and dstein if the clustered roots won't separate
 use super::{Dense, glasso, householder, tridiagonal};
-use crate::math;
+use crate::math::{self, Fma};
 use anyhow::{Result, ensure};
 
 const EPS: f64 = f64::EPSILON;
@@ -12,7 +12,7 @@ pub(super) fn values(d: &[f64], e: &[f64]) -> Result<(Vec<f64>, Vec<usize>)> {
     let mut pivot = 1.0_f64;
     for (i, &off) in e.iter().enumerate() {
         let square = off * off;
-        if (d[i] * d[i + 1]).abs().mul_add(EPS * EPS, SAFE) > square {
+        if (d[i] * d[i + 1]).abs().fma(EPS * EPS, SAFE) > square {
             splits.push(i + 1);
         } else {
             pivot = pivot.max(square);
@@ -49,8 +49,8 @@ fn bisect(d: &[f64], e: &[f64], squares: &[f64], pivot: f64, w: &mut [f64]) -> R
         prev = next;
     }
     let pad = 2.1 * lo.abs().max(hi.abs()) * EPS;
-    lo = (-pivot).mul_add(2.1, (-pad).mul_add(n as f64, lo));
-    hi = pivot.mul_add(2.1, pad.mul_add(n as f64, hi));
+    lo = (-pivot).fma(2.1, (-pad).fma(n as f64, lo));
+    hi = pivot.fma(2.1, pad.fma(n as f64, hi));
     let tol = pivot.max(EPS * lo.abs().max(hi.abs()));
     let limit =
         ((math::ln(hi - lo + pivot) - math::ln(pivot)) / std::f64::consts::LN_2) as usize + 2;
@@ -115,14 +115,14 @@ impl ShiftedLu {
             if lower[i].abs() / next <= pivot {
                 scale = next;
                 lower[i] /= diag[i];
-                diag[i + 1] = (-lower[i]).mul_add(upper[i], diag[i + 1]);
+                diag[i + 1] = (-lower[i]).fma(upper[i], diag[i + 1]);
             } else {
                 swapped[i] = true;
                 let mult = diag[i] / lower[i];
                 diag[i] = lower[i];
                 lower[i] = mult;
                 let t = diag[i + 1];
-                diag[i + 1] = (-mult).mul_add(t, upper[i]);
+                diag[i + 1] = (-mult).fma(t, upper[i]);
                 upper[i] = t;
                 if i + 2 < n {
                     second[i] = upper[i + 1];
@@ -156,15 +156,15 @@ impl ShiftedLu {
             if self.swapped[i] {
                 x.swap(i, i + 1);
             }
-            x[i + 1] = (-self.lower[i]).mul_add(x[i], x[i + 1]);
+            x[i + 1] = (-self.lower[i]).fma(x[i], x[i + 1]);
         }
         for i in (0..n).rev() {
             let mut y = x[i];
             if i + 1 < n {
-                y = (-self.upper[i]).mul_add(x[i + 1], y);
+                y = (-self.upper[i]).fma(x[i + 1], y);
             }
             if i + 2 < n {
-                y = (-self.second[i]).mul_add(x[i + 2], y);
+                y = (-self.second[i]).fma(x[i + 2], y);
             }
             // dlagts perturbs a tiny pivot until the quotient fits
             let mut diag = self.diag[i];

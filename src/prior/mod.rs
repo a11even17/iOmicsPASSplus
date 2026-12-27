@@ -1,6 +1,7 @@
 mod binary;
 mod multi;
 
+use crate::math::Fma;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
@@ -12,7 +13,7 @@ use csv::StringRecord;
 use icu_collator::Collator;
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).fold(0., |sum, (&x, &y)| x.mul_add(y, sum))
+    a.iter().zip(b).fold(0., |sum, (&x, &y)| x.fma(y, sum))
 }
 
 struct Clinical {

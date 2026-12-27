@@ -1,5 +1,5 @@
 use super::{EPS, Result, Roots, Transform, ensure};
-use crate::math;
+use crate::math::{self, Fma};
 
 struct Estimate {
     twist: usize,
@@ -64,7 +64,7 @@ impl Transform<'_> {
                 p[i] = if retry && ratio == 0. {
                     d[i] - lambda
                 } else {
-                    p[i + 1].mul_add(ratio, -lambda)
+                    p[i + 1].fma(ratio, -lambda)
                 };
             }
             if !p[lo].is_nan() {
@@ -98,7 +98,7 @@ impl Transform<'_> {
                 z[..=i].fill(0.);
                 break;
             }
-            sum = z[i].mul_add(z[i], sum);
+            sum = z[i].fma(z[i], sum);
         }
         for i in r..n - 1 {
             z[i + 1] = if slow && z[i] == 0. {
@@ -110,7 +110,7 @@ impl Transform<'_> {
                 z[i + 1..].fill(0.);
                 break;
             }
-            sum = z[i + 1].mul_add(z[i + 1], sum);
+            sum = z[i + 1].fma(z[i + 1], sum);
         }
         let inverse = 1. / sum;
         let inverse_norm = inverse.sqrt();

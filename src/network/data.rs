@@ -1,4 +1,4 @@
-use crate::math;
+use crate::math::{self, Fma};
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
@@ -216,10 +216,10 @@ fn pair(x: &[f64], y: &[f64], correlation: bool) -> f64 {
         if !a.is_nan() && !b.is_nan() {
             let dx = a - mx;
             let dy = b - my;
-            xy = dx.mul_add(dy, xy);
+            xy = dx.fma(dy, xy);
             if correlation {
-                xx = dx.mul_add(dx, xx);
-                yy = dy.mul_add(dy, yy);
+                xx = dx.fma(dx, xx);
+                yy = dy.fma(dy, yy);
             }
         }
     }

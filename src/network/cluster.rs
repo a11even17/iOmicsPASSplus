@@ -1,4 +1,5 @@
 use super::Dense;
+use crate::math::Fma;
 use rayon::prelude::*;
 
 pub(super) struct Tree {
@@ -19,7 +20,7 @@ pub(super) fn complete_linkage(a: &Dense) -> Tree {
                         .zip(a.column(j))
                         .fold(0f64, |s, (x, y)| {
                             let d = x - y;
-                            d.mul_add(d, s)
+                            d.fma(d, s)
                         })
                         .sqrt()
                 })

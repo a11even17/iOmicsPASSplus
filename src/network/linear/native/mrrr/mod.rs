@@ -5,6 +5,7 @@ mod representation;
 mod vector;
 
 use super::{Dense, dqds};
+use crate::math::Fma;
 use anyhow::{Result, ensure};
 
 const EPS: f64 = f64::EPSILON;
@@ -270,13 +271,13 @@ fn pair(a: f64, b: f64, c: f64) -> (Vec<f64>, Dense) {
     let t = if a >= c { a - c + gap } else { a - c - gap };
     let (mut cos, mut sin) = if t.abs() > (b + b).abs() {
         let ratio = -(b + b) / t;
-        let s = 1. / ratio.mul_add(ratio, 1.).sqrt();
+        let s = 1. / ratio.fma(ratio, 1.).sqrt();
         (ratio * s, s)
     } else if b == 0. {
         (1., 0.)
     } else {
         let ratio = -t / (b + b);
-        let c = 1. / ratio.mul_add(ratio, 1.).sqrt();
+        let c = 1. / ratio.fma(ratio, 1.).sqrt();
         (c, ratio * c)
     };
     if (a + c >= 0.) == (a >= c) {

@@ -1,3 +1,4 @@
+use crate::math::Fma;
 use std::io::Write;
 use std::path::Path;
 
@@ -106,7 +107,7 @@ fn impute(assay: &Assay, rows: &mut [Feature], samples: &[usize], cfg: &Config) 
                 );
                 let normalizer: f64 = neighbors.iter().map(|&(_, d)| 1. / d).sum();
                 result[s] = neighbors.iter().fold(0., |sum, &(i, d)| {
-                    (1. / (d * normalizer)).mul_add(rows[i].values[s], sum)
+                    (1. / (d * normalizer)).fma(rows[i].values[s], sum)
                 });
             }
         }

@@ -1,4 +1,5 @@
 use super::{EPS, Result};
+use crate::math::Fma;
 use anyhow::bail;
 
 // dlasd4 needs both distances to each pole, recomputing them from the rounded root loses precision
@@ -15,11 +16,11 @@ fn square(x: f64) -> f64 {
 }
 
 fn offset(x: f64, step: f64) -> f64 {
-    step / (x + x.mul_add(x, step).abs().sqrt())
+    step / (x + x.fma(x, step).abs().sqrt())
 }
 
 fn smaller(a: f64, b: f64, c: f64) -> f64 {
-    let disc = a.mul_add(a, -4. * b * c).abs().sqrt();
+    let disc = a.fma(a, -4. * b * c).abs().sqrt();
     if c == 0. {
         b / a
     } else if a <= 0. {
@@ -30,7 +31,7 @@ fn smaller(a: f64, b: f64, c: f64) -> f64 {
 }
 
 fn larger(a: f64, b: f64, c: f64) -> f64 {
-    let disc = a.mul_add(a, -4. * b * c).abs().sqrt();
+    let disc = a.fma(a, -4. * b * c).abs().sqrt();
     if a >= 0. {
         (a + disc) / (2. * c)
     } else {
@@ -76,8 +77,8 @@ impl Equation<'_> {
         let (mut value, mut slope) = (0., 0.);
         for j in range {
             let x = self.z[j] / self.distance(j);
-            value = self.z[j].mul_add(x, value);
-            slope = x.mul_add(x, slope);
+            value = self.z[j].fma(x, value);
+            slope = x.fma(x, slope);
             *error += value;
         }
         (value, slope)
@@ -91,11 +92,11 @@ impl Equation<'_> {
         let span = diff * (b + a);
         let rho = self.rho;
         let total = rho * (x * x + y * y);
-        let w = 1. + 4. * rho * (y * y / 3_f64.mul_add(b, a) - x * x / 3_f64.mul_add(a, b)) / diff;
+        let w = 1. + 4. * rho * (y * y / 3_f64.fma(b, a) - x * x / 3_f64.fma(a, b)) / diff;
         let (sigma, tau) = if i == 0 && w > 0. {
             let p = span + total;
             let q = rho * x * x * span;
-            let tau = offset(a, 2. * q / (p + p.mul_add(p, -4. * q).abs().sqrt()));
+            let tau = offset(a, 2. * q / (p + p.fma(p, -4. * q).abs().sqrt()));
             self.minus.copy_from_slice(&[-tau, diff - tau]);
             self.plus[0] = 2. * a + tau;
             self.plus[1] = a + tau + b;
@@ -103,7 +104,7 @@ impl Equation<'_> {
         } else {
             let p = total - span;
             let q = rho * y * y * span;
-            let disc = p.mul_add(p, 4. * q).sqrt();
+            let disc = p.fma(p, 4. * q).sqrt();
             let step = if i == 0 {
                 if p > 0. {
                     -2. * q / (p + disc)
@@ -138,9 +139,9 @@ impl Equation<'_> {
             rho
         } else {
             let span = (b - a) * (b + a);
-            let p = (-c).mul_add(span, x * x) + y * y;
+            let p = (-c).fma(span, x * x) + y * y;
             let q = y * y * span;
-            let disc = p.mul_add(p, 4. * q * c).sqrt();
+            let disc = p.fma(p, 4. * q * c).sqrt();
             let step = if p < 0. {
                 2. * q / (disc - p)
             } else {
@@ -155,17 +156,17 @@ impl Equation<'_> {
             let (psi, dpsi) = self.terms(0..i, &mut error);
             let t = y / self.distance(i);
             let dphi = t * t;
-            error = (-y).mul_add(t, 8. * (-y).mul_add(t, -psi) + error.abs()) + inv;
-            let w = y.mul_add(t, inv) + psi;
+            error = (-y).fma(t, 8. * (-y).fma(t, -psi) + error.abs()) + inv;
+            let w = y.fma(t, inv) + psi;
             if w.abs() <= EPS * error {
                 return Ok(sigma);
             }
             let (l, r) = (self.distance(i - 1), self.distance(i));
-            let mut c = (-r).mul_add(dphi, (-l).mul_add(dpsi, w));
+            let mut c = (-r).fma(dphi, (-l).fma(dpsi, w));
             let p = if iteration == 1 {
-                (-r * l).mul_add(dpsi + dphi, (l + r) * w)
+                (-r * l).fma(dpsi + dphi, (l + r) * w)
             } else {
-                (l + r).mul_add(w, -r * l * (dpsi + dphi))
+                (l + r).fma(w, -r * l * (dpsi + dphi))
             };
             let q = r * l * w;
             if iteration == 1 {
@@ -220,8 +221,8 @@ impl Equation<'_> {
         let t = self.z[origin] / self.distance(origin);
         let term = self.z[origin] * t;
         let value = rest + term;
-        let slope = t.mul_add(t, left + right);
-        let error = 3_f64.mul_add(term.abs(), 8. * (phi - psi) + error + 2. * inv);
+        let slope = t.fma(t, left + right);
+        let error = 3_f64.fma(term.abs(), 8. * (phi - psi) + error + 2. * inv);
         Evaluation {
             value,
             slope,
@@ -253,20 +254,20 @@ impl Equation<'_> {
             } else {
                 right += t * t;
             }
-            (-r).mul_add(right, (-l).mul_add(left, w))
+            (-r).fma(right, (-l).fma(left, w))
         } else if origin == i {
-            span.mul_add(square(self.z[i] / l), (-r).mul_add(slope, w))
+            span.fma(square(self.z[i] / l), (-r).fma(slope, w))
         } else {
-            (-span).mul_add(square(self.z[i + 1] / r), (-l).mul_add(slope, w))
+            (-span).fma(square(self.z[i + 1] / r), (-l).fma(slope, w))
         };
-        let mut a = (l + r).mul_add(w, -l * r * slope);
+        let mut a = (l + r).fma(w, -l * r * slope);
         let b = l * r * w;
         if c == 0. && a == 0. {
             a = if switched {
-                (l * l).mul_add(left, r * r * right)
+                (l * l).fma(left, r * r * right)
             } else {
                 let other = if origin == i { r } else { l };
-                self.z[origin].mul_add(self.z[origin], other * other * (left + right))
+                self.z[origin].fma(self.z[origin], other * other * (left + right))
             };
         }
         smaller(a, b, c)
@@ -284,20 +285,16 @@ impl Equation<'_> {
         let (l, r) = (self.distance(lo), self.distance(hi));
         let (a, b) = (eval.left, eval.right);
         let (c, z1, z3) = if switched {
-            (
-                (-r).mul_add(b, (-l).mul_add(a, eval.other)),
-                l * l * a,
-                r * r * b,
-            )
+            ((-r).fma(b, (-l).fma(a, eval.other)), l * l * a, r * r * b)
         } else if from_left {
             let t = square(self.z[lo] / l);
             let span = (self.d[lo] - self.d[hi]) * (self.d[lo] + self.d[hi]);
-            let c = (-span).mul_add(t, (-r).mul_add(a + b, eval.other));
+            let c = (-span).fma(t, (-r).fma(a + b, eval.other));
             (c, square(self.z[lo]), r * r * ((a - t).max(0.) + b))
         } else {
             let t = square(self.z[hi] / r);
             let span = (self.d[hi] - self.d[lo]) * (self.d[hi] + self.d[lo]);
-            let c = (-span).mul_add(t, (-l).mul_add(a + b, eval.other));
+            let c = (-span).fma(t, (-l).fma(a + b, eval.other));
             (c, l * l * (a + (b - t).max(0.)), square(self.z[hi]))
         };
         let poles = [l, self.distance(origin), r];
@@ -320,7 +317,7 @@ impl Equation<'_> {
         let (mut lower, mut upper, mut tau) = if from_left {
             let p = c * span + x * x + y * y;
             let q = x * x * span;
-            let disc = p.mul_add(p, -4. * q * c).abs().sqrt();
+            let disc = p.fma(p, -4. * q * c).abs().sqrt();
             let step = if p > 0. {
                 2. * q / (p + disc)
             } else {
@@ -335,7 +332,7 @@ impl Equation<'_> {
         } else {
             let p = c * span - x * x - y * y;
             let q = y * y * span;
-            let disc = p.mul_add(p, 4. * q * c).abs().sqrt();
+            let disc = p.fma(p, 4. * q * c).abs().sqrt();
             let step = if p < 0. {
                 2. * q / (p - disc)
             } else {
@@ -422,8 +419,8 @@ fn cubic(
             (d[0] - d[1]) * 0.5
         };
         let c = rho + z[other] / ((d[other] - d[1]) - half);
-        let a = c.mul_add(d[l] + d[r], z[l]) + z[r];
-        let b = z[r].mul_add(d[l], (c * d[l]).mul_add(d[r], z[l] * d[r]));
+        let a = c.fma(d[l] + d[r], z[l]) + z[r];
+        let b = z[r].fma(d[l], (c * d[l]).fma(d[r], z[l] * d[r]));
         tau = scaled(a, b, c);
         if tau < low || tau > high {
             tau = (low + high) * 0.5;
@@ -476,12 +473,12 @@ fn cubic(
             sum += x / d[i];
             error += (x / d[i]).abs();
             slope += y;
-            second = y.mul_add(t, second);
+            second = y.fma(t, second);
         }
-        let f = tau.mul_add(sum, initial);
+        let f = tau.fma(sum, initial);
         let error = tau
             .abs()
-            .mul_add(slope, 8. * tau.abs().mul_add(error, initial.abs()));
+            .fma(slope, 8. * tau.abs().fma(error, initial.abs()));
         if (iter == 1 && f == 0.)
             || (iter > 1 && (f.abs() <= 4. * EPS * error || high - low <= 4. * EPS * tau.abs()))
         {
@@ -493,9 +490,9 @@ fn cubic(
             high = tau;
         }
         let (x, y) = (d[l] - tau, d[r] - tau);
-        let a = (x + y).mul_add(f, -x * y * slope);
+        let a = (x + y).fma(f, -x * y * slope);
         let b = x * y * f;
-        let c = (x * y).mul_add(second, (-(x + y)).mul_add(slope, f));
+        let c = (x * y).fma(second, (-(x + y)).fma(slope, f));
         let mut eta = scaled(a, b, c);
         if f * eta >= 0. {
             eta = -f / slope;

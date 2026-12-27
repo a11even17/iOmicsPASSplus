@@ -1,6 +1,6 @@
 // coordinate descent and convergence checks follow huge 2.0.1, see THIRD_PARTY.md
 use super::Dense;
-use crate::math;
+use crate::math::{self, Fma};
 use anyhow::{Result, ensure};
 
 pub(super) struct Fit {
@@ -204,7 +204,7 @@ fn coordinate(
     penalty: f64,
 ) -> f64 {
     for &k in active {
-        r = (-col[k]).mul_add(beta[k], r);
+        r = (-col[k]).fma(beta[k], r);
     }
     shrink(r, diag, penalty)
 }
@@ -243,7 +243,7 @@ impl ActiveBlock {
         let (mut change, mut mass) = (0., 0.);
         for &j in active {
             let col = w.column(j);
-            let r = beta[j].mul_add(col[j], s[j]);
+            let r = beta[j].fma(col[j], s[j]);
             let b = coordinate(col.as_slice(), beta, active, r, col[j], lambda);
             mass += b.abs();
             change += (b - beta[j]).abs();
@@ -281,15 +281,15 @@ impl ActiveBlock {
                 .zip(diag)
                 .zip(sample)
             {
-                *r = b.mul_add(d, s);
+                *r = b.fma(d, s);
             }
             let mut matrix = self.matrix.as_slice();
             for (j, &d) in diag.iter().enumerate() {
                 let (col, rest) = matrix.split_at(n - j - 1);
                 matrix = rest;
-                let mut r = (-d).mul_add(values[j], residuals[j]);
+                let mut r = (-d).fma(values[j], residuals[j]);
                 for (&x, &b) in col.iter().zip(&values[j + 1..]) {
-                    r = (-x).mul_add(b, r);
+                    r = (-x).fma(b, r);
                 }
                 let b = shrink(r, d, lambda);
                 mass += b.abs();
@@ -432,12 +432,12 @@ fn descend(s: &Dense, w: &mut Dense, theta: &mut Dense, lambda: f64, tol: f64) -
 #[inline]
 pub(super) fn add_scaled(dst: &mut [f64], src: &[f64], scale: f64) {
     for (y, x) in dst.iter_mut().zip(src) {
-        *y = x.mul_add(scale, *y);
+        *y = x.fma(scale, *y);
     }
 }
 
 pub(super) fn dot(x: &[f64], y: &[f64]) -> f64 {
-    x.iter().zip(y).fold(0., |v, (a, b)| a.mul_add(*b, v))
+    x.iter().zip(y).fold(0., |v, (a, b)| a.fma(*b, v))
 }
 
 pub(super) fn symmetrize(a: &mut Dense) {
@@ -591,7 +591,7 @@ mod tests {
                 let (mut change, mut mass) = (0., 0.);
                 for &j in &active {
                     let col = w.column(j);
-                    let r = f64::mul_add(expected[j], col[j], sample[j]);
+                    let r = f64::fma(expected[j], col[j], sample[j]);
                     let b = coordinate(col.as_slice(), &expected, &active, r, col[j], 0.15);
                     mass += b.abs();
                     change += (b - expected[j]).abs();

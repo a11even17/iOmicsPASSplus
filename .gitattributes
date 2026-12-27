@@ -1,0 +1,2 @@
+# keep the reference tables byte identical on windows checkouts
+tests/fixtures/** text eol=lf

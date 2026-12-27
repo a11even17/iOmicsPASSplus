@@ -3,6 +3,7 @@ use super::{
     glasso::{add_scaled, dot},
     householder::{apply, reflector},
 };
+use crate::math::Fma;
 
 pub(super) struct Bidiagonal {
     pub d: Vec<f64>,
@@ -105,7 +106,7 @@ fn right(a: &mut Dense, i: usize, j: usize, row: &mut [f64], work: &mut [f64]) -
             .zip(&mut a.column_mut(j).as_mut_slice()[i + 1..])
         {
             *v += *x;
-            *x = (-tau).mul_add(*v, *x);
+            *x = (-tau).fma(*v, *x);
         }
         for (mut col, &scale) in a.column_iter_mut().zip(row.iter()).skip(j + 1) {
             add_scaled(&mut col.as_mut_slice()[i + 1..], w, -tau * scale);

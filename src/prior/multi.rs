@@ -1,5 +1,5 @@
 use super::dot;
-use crate::math;
+use crate::math::{self, Fma};
 use anyhow::{Result, ensure};
 
 pub fn predict(beta: &[f64], row: &[f64], probs: &mut [f64]) {
@@ -56,7 +56,7 @@ fn objective(
             for (j, block) in g.chunks_exact_mut(row.len()).enumerate() {
                 let error = probs[j + 1] - f64::from(class == j + 1);
                 for (d, &v) in block.iter_mut().zip(row) {
-                    *d = error.mul_add(v, *d);
+                    *d = error.fma(v, *d);
                 }
             }
         }
@@ -109,14 +109,14 @@ pub fn fit(x: &[&[f64]], y: &[usize], classes: usize) -> Result<(Vec<f64>, bool)
             loop {
                 let mut changed = false;
                 for i in 0..n {
-                    beta[i] = step.mul_add(direction[i], previous[i]);
+                    beta[i] = step.fma(direction[i], previous[i]);
                     changed |= 10. + previous[i] != 10. + beta[i];
                 }
                 if !changed {
                     break;
                 }
                 let loss = objective(&beta, x, y, &mut probs, None);
-                if loss.is_finite() && loss <= (slope * step).mul_add(1e-4, best) {
+                if loss.is_finite() && loss <= (slope * step).fma(1e-4, best) {
                     accepted = loss > 1e-4 && (loss - best).abs() > 1e-8 * (best.abs() + 1e-8);
                     best = loss;
                     break;
@@ -147,7 +147,7 @@ pub fn fit(x: &[&[f64]], y: &[usize], classes: usize) -> Result<(Vec<f64>, bool)
                     v += row[j] * delta[j];
                 }
                 for j in split..n {
-                    v = row[j].mul_add(delta[j], v);
+                    v = row[j].fma(delta[j], v);
                 }
                 previous[i] = v;
             }
@@ -155,8 +155,8 @@ pub fn fit(x: &[&[f64]], y: &[usize], classes: usize) -> Result<(Vec<f64>, bool)
             for i in 0..n {
                 for j in 0..=i {
                     let change =
-                        (factor * direction[i]).mul_add(direction[j], -previous[i] * direction[j]);
-                    let change = (-direction[i]).mul_add(previous[j], change);
+                        (factor * direction[i]).fma(direction[j], -previous[i] * direction[j]);
+                    let change = (-direction[i]).fma(previous[j], change);
                     h[i * n + j] += change / curvature;
                     h[j * n + i] = h[i * n + j];
                 }

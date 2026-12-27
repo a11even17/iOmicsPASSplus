@@ -1,4 +1,4 @@
-# rebuild the logarithm and exponential tables from their bin centers
+# rebuild the logarithm, exponential and decimal scaling tables
 
 from decimal import Decimal, getcontext
 from math import frexp, inf, nextafter, ulp
@@ -59,6 +59,13 @@ def main():
             for i in range(count):
                 out.write(f"    {func(i)},\n")
             out.write("];\n")
+
+        # let rust round each literal directly, pow(10, n) can be one ulp off on windows
+        out.write("\n#[rustfmt::skip]\npub(super) static POW10: [f64; 632] = [\n")
+        for start in range(-323, 309, 10):
+            row = ", ".join(f"1e{i}" for i in range(start, min(start + 10, 309)))
+            out.write(f"    {row},\n")
+        out.write("];\n")
 
 
 if __name__ == "__main__":

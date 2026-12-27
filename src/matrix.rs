@@ -1,3 +1,4 @@
+use crate::math::Fma;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -81,7 +82,7 @@ pub fn moments(row: &[f64]) -> (f64, f64) {
             continue;
         }
         let delta = x - mu;
-        ss = delta.mul_add(delta, ss);
+        ss = delta.fma(delta, ss);
     }
     (mu, (ss / (n - 1.)).sqrt())
 }

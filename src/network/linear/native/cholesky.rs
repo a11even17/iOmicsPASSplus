@@ -1,4 +1,5 @@
 use super::{Dense, glasso};
+use crate::math::Fma;
 
 // pracma checks the upper cholesky factor after each diagonal correction
 pub(super) fn positive(a: &mut Dense) -> bool {
@@ -45,7 +46,7 @@ fn solve(a: &mut Dense, start: usize, mid: usize, end: usize) {
         for i in start..mid {
             let mut x = a[(i, j)];
             for k in start..i {
-                x = (-a[(k, i)]).mul_add(a[(k, j)], x);
+                x = (-a[(k, i)]).fma(a[(k, j)], x);
             }
             a[(i, j)] = x / a[(i, i)];
         }

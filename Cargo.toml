@@ -27,6 +27,9 @@ subsetter = { version = "0.2.6", default-features = false }
 tempfile = "3"
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 
+[target.'cfg(target_env = "msvc")'.dependencies]
+libm = "0.2.16"
+
 [profile.release]
 lto = "thin"
 

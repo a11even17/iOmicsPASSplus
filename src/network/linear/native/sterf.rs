@@ -1,4 +1,5 @@
 use super::householder::length;
+use crate::math::Fma;
 use anyhow::{Result, ensure};
 
 const EPS: f64 = f64::EPSILON / 2.;
@@ -74,7 +75,7 @@ fn solve(d: &mut [f64], e: &mut [f64], remaining: &mut usize) -> Result<()> {
             c = p / r;
             s = b / r;
             let prev = gamma;
-            gamma = c.mul_add(d[i] - shift, -s * prev);
+            gamma = c.fma(d[i] - shift, -s * prev);
             d[i + 1] = prev + (d[i] - gamma);
             p = if c != 0. {
                 gamma * gamma / c
@@ -101,5 +102,5 @@ pub(super) fn pair(a: f64, b: f64, c: f64) -> (f64, f64) {
     }
     let first = 0.5 * (trace + gap.copysign(trace));
     let (big, small) = if a.abs() > c.abs() { (a, c) } else { (c, a) };
-    (first, (big / first).mul_add(small, -(b / first) * b))
+    (first, (big / first).fma(small, -(b / first) * b))
 }

@@ -2,6 +2,7 @@ use super::{
     Dense,
     glasso::{add_scaled, dot},
 };
+use crate::math::Fma;
 
 // the reference blas scales the two tails separately before summing squares
 const fn power(exponent: i32) -> f64 {
@@ -16,18 +17,18 @@ pub(super) fn norm(x: &[f64]) -> f64 {
         let a = value.abs();
         if a > power(486) {
             let y = a * DOWN;
-            large = y.mul_add(y, large);
+            large = y.fma(y, large);
         } else if a < power(-511) {
             if large == 0. {
                 let y = a * UP;
-                small = y.mul_add(y, small);
+                small = y.fma(y, small);
             }
         } else {
-            mid = a.mul_add(a, mid);
+            mid = a.fma(a, mid);
         }
     }
     if large > 0. {
-        return (mid * DOWN).mul_add(DOWN, large).sqrt() / DOWN;
+        return (mid * DOWN).fma(DOWN, large).sqrt() / DOWN;
     }
     if small == 0. {
         return mid.sqrt();
@@ -38,7 +39,7 @@ pub(super) fn norm(x: &[f64]) -> f64 {
     let (s, m) = (small.sqrt() / UP, mid.sqrt());
     let big = s.max(m);
     let r = s.min(m) / big;
-    (big * big * r.mul_add(r, 1.)).sqrt()
+    (big * big * r.fma(r, 1.)).sqrt()
 }
 
 // dlapy2 rounds the division before squaring, unlike hypot
@@ -49,7 +50,7 @@ pub(super) fn length(x: f64, y: f64) -> f64 {
         return big;
     }
     let r = small / big;
-    big * r.mul_add(r, 1.).sqrt()
+    big * r.fma(r, 1.).sqrt()
 }
 
 // dlarfg stores the new diagonal in the first slot, the leading one in the reflector is implicit
@@ -98,10 +99,10 @@ pub(super) fn apply(v: &[f64], tau: f64, column: &mut [f64], rowwise: bool) {
         return;
     }
     let weight = dot(&v[1..last], &column[1..last]) + column[0];
-    column[0] = (-tau).mul_add(weight, column[0]);
+    column[0] = (-tau).fma(weight, column[0]);
     if rowwise {
         for (x, y) in v[1..last].iter().zip(&mut column[1..last]) {
-            *y = (-tau * x).mul_add(weight, *y);
+            *y = (-tau * x).fma(weight, *y);
         }
     } else {
         add_scaled(&mut column[1..last], &v[1..last], -tau * weight);
@@ -126,7 +127,7 @@ impl Panel<'_> {
         let mid = if self.rowwise { v.len() } else { end };
         let mut value = x[j];
         for i in j + 1..mid {
-            value = x[i].mul_add(v[i], value);
+            value = x[i].fma(v[i], value);
         }
         value + dot(&x[mid..], &v[mid..])
     }
@@ -150,7 +151,7 @@ impl Panel<'_> {
             for k in a..b {
                 let x = -t[(k, j)];
                 for i in a..k {
-                    t[(i, j)] = x.mul_add(t[(i, k)], t[(i, j)]);
+                    t[(i, j)] = x.fma(t[(i, k)], t[(i, j)]);
                 }
                 t[(k, j)] = x * t[(k, k)];
             }
@@ -159,7 +160,7 @@ impl Panel<'_> {
             for i in a..b {
                 let mut value = t[(i, j)] * t[(j, j)];
                 for k in b..j {
-                    value = t[(i, k)].mul_add(t[(k, j)], value);
+                    value = t[(i, k)].fma(t[(k, j)], value);
                 }
                 t[(i, j)] = value;
             }
@@ -187,14 +188,14 @@ impl Panel<'_> {
                 for j in (0..k).rev() {
                     work[j] *= t[(j, j)];
                     for i in 0..j {
-                        work[j] = work[i].mul_add(t[(i, j)], work[j]);
+                        work[j] = work[i].fma(t[(i, j)], work[j]);
                     }
                 }
             } else {
                 for j in 0..k {
                     work[j] *= t[(j, j)];
                     for i in j + 1..k {
-                        work[j] = work[i].mul_add(t[(j, i)], work[j]);
+                        work[j] = work[i].fma(t[(j, i)], work[j]);
                     }
                 }
             }
@@ -205,7 +206,7 @@ impl Panel<'_> {
                 let mut value = work[j];
                 for i in 0..j {
                     let i = if self.rowwise { i } else { j - 1 - i };
-                    value = work[i].mul_add(self.column(start + i)[start + j], value);
+                    value = work[i].fma(self.column(start + i)[start + j], value);
                 }
                 x[start + j] -= value;
             }

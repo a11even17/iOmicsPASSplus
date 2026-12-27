@@ -565,6 +565,7 @@ dependencies = [
  "icu_collator",
  "jpeg-encoder",
  "lapack",
+ "libm",
  "nalgebra",
  "pdf-writer",
  "png",

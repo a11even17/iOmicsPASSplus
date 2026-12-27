@@ -1,4 +1,4 @@
-use crate::math;
+use crate::math::{self, Fma};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
@@ -304,7 +304,7 @@ impl Assay {
                 }
                 for &s in tail {
                     let d = values[s] - mu;
-                    sum = d.mul_add(d, sum);
+                    sum = d.fma(d, sum);
                 }
                 let sd = (sum / (common.len() - 1) as f64).sqrt();
                 write!(out, "{}", feature.tag)?;

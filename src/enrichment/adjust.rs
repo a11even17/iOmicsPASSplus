@@ -1,4 +1,5 @@
 use super::spline::{BASIS, FACTOR, LAST_INTERVAL};
+use crate::math::Fma;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Correction {
@@ -52,7 +53,7 @@ fn estimate_pi0(p: &[f64], order: &[usize]) -> Option<f64> {
         let count = p.len() - order.partition_point(|&j| p[j] < lambda);
         let estimate = count as f64 / (p.len() as f64 * (1. - lambda));
         for (j, &weight) in row.iter().enumerate() {
-            rhs[i + j] = estimate.mul_add(weight, rhs[i + j]);
+            rhs[i + j] = estimate.fma(weight, rhs[i + j]);
         }
     }
 
@@ -62,7 +63,7 @@ fn estimate_pi0(p: &[f64], order: &[usize]) -> Option<f64> {
         let dot = row[3 - width..3]
             .iter()
             .zip(&rhs[i - width..i])
-            .fold(0., |s, (&a, &b)| a.mul_add(b, s));
+            .fold(0., |s, (&a, &b)| a.fma(b, s));
         rhs[i] = (rhs[i] - dot) / row[3];
     }
     let mut last = rhs[20] / FACTOR[20][3];

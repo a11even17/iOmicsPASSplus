@@ -1,5 +1,5 @@
 use super::{EPS, Result, Roots, Transform, ensure};
-use crate::math;
+use crate::math::{self, Fma};
 use std::ops::Range;
 
 struct Interval {
@@ -79,7 +79,7 @@ impl Transform<'_> {
             count += usize::from(p < 0.);
             let ratio = t / p;
             let r = if ratio.is_nan() { 1. } else { ratio };
-            t = r.mul_add(off, -x);
+            t = r.fma(off, -x);
         }
         let mut p = d[d.len() - 1] - x;
         for i in (twist..self.lld.len()).rev() {
@@ -87,7 +87,7 @@ impl Transform<'_> {
             count += usize::from(v < 0.);
             let ratio = p / v;
             let r = if ratio.is_nan() { 1. } else { ratio };
-            p = r.mul_add(d[i], -x);
+            p = r.fma(d[i], -x);
         }
         count + usize::from((t + x) + p < 0.)
     }

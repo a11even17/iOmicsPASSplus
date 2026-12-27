@@ -1,4 +1,5 @@
 use super::{Dense, EPS};
+use crate::math::Fma;
 
 #[derive(Clone, Copy)]
 pub(super) struct Rotation {
@@ -32,16 +33,13 @@ pub(super) fn givens(f: f64, g: f64) -> (Rotation, f64) {
             .clamp(f64::MIN_POSITIVE, 1. / f64::MIN_POSITIVE)
     };
     let (x, y) = (f / scale, g / scale);
-    let r = x.mul_add(x, y * y).sqrt().copysign(f);
+    let r = x.fma(x, y * y).sqrt().copysign(f);
     (Rotation { c: x / r, s: y / r }, r * scale)
 }
 
 impl Rotation {
     pub(super) fn apply(self, x: f64, y: f64) -> (f64, f64) {
-        (
-            self.c.mul_add(x, self.s * y),
-            self.c.mul_add(y, -self.s * x),
-        )
+        (self.c.fma(x, self.s * y), self.c.fma(y, -self.s * x))
     }
 
     // dlasr and drot add the same two terms in opposite order
@@ -52,11 +50,11 @@ impl Rotation {
         for i in 0..v.nrows() {
             let (x, y) = (v[(i, a)], v[(i, b)]);
             v[(i, a)] = if series {
-                self.s.mul_add(y, self.c * x)
+                self.s.fma(y, self.c * x)
             } else {
-                self.c.mul_add(x, self.s * y)
+                self.c.fma(x, self.s * y)
             };
-            v[(i, b)] = self.c.mul_add(y, -self.s * x);
+            v[(i, b)] = self.c.fma(y, -self.s * x);
         }
     }
 }
@@ -72,14 +70,14 @@ pub(super) fn smaller(f: f64, g: f64, h: f64) -> f64 {
     let t = (hi - lo) / hi;
     if g < hi {
         let u = g / hi;
-        lo * (2. / (u.mul_add(u, s * s).sqrt() + u.mul_add(u, t * t).sqrt()))
+        lo * (2. / (u.fma(u, s * s).sqrt() + u.fma(u, t * t).sqrt()))
     } else {
         let u = hi / g;
         if u == 0. {
             return lo * hi / g;
         }
         let (a, b) = (s * u, t * u);
-        let c = 1. / (a.mul_add(a, 1.).sqrt() + b.mul_add(b, 1.).sqrt());
+        let c = 1. / (a.fma(a, 1.).sqrt() + b.fma(b, 1.).sqrt());
         2. * (lo * c * u)
     }
 }
@@ -109,11 +107,11 @@ pub(super) fn pair(f: f64, g: f64, h: f64) -> (f64, f64, Rotation) {
         let m = g / a;
         let t = 2. - diff;
         let mm = m * m;
-        let s = t.mul_add(t, mm).sqrt();
+        let s = t.fma(t, mm).sqrt();
         let dist = if diff == 0. {
             m.abs()
         } else {
-            diff.mul_add(diff, mm).sqrt()
+            diff.fma(diff, mm).sqrt()
         };
         let scale = 0.5 * (s + dist);
         let u = if mm != 0. {
@@ -123,13 +121,13 @@ pub(super) fn pair(f: f64, g: f64, h: f64) -> (f64, f64, Rotation) {
         } else {
             g / delta.copysign(a) + m / t
         };
-        let norm = u.mul_add(u, 4.).sqrt();
+        let norm = u.fma(u, 4.).sqrt();
         let r = Rotation {
             c: 2. / norm,
             s: u / norm,
         };
         let l = Rotation {
-            c: r.s.mul_add(m, r.c) / scale,
+            c: r.s.fma(m, r.c) / scale,
             s: (b / a) * r.s / scale,
         };
         (fa * scale, ha / scale, l, r)

@@ -11,7 +11,9 @@ The following implementations informed the Rust translations and the reference c
 - [huge 2.0.1](https://cran.r-project.org/src/contrib/huge_2.0.1.tar.gz), Haoming Jiang, Xinyu Fei, Han Liu, Kathryn Roeder, John Lafferty, Larry Wasserman, Xingguo Li and Tuo Zhao, GPL version 2. The graphical lasso follows the coordinate updates, component screening, warm starts, refinement and likelihood calculation in huge_core.cpp.
 - [corpcor](https://cran.r-project.org/package=corpcor) and [pracma](https://cran.r-project.org/package=pracma) supply the two covariance correction methods used by NetDeconvolute.
 
-The scalar functions in [src/math](src/math) target the rounding of the macOS math library used by the Apple silicon reference build of R. The lookup tables are generated from powers of two and logarithms using Python decimal arithmetic. Run [scripts/generate-math.py](scripts/generate-math.py) to regenerate them. Building and running the executable uses the checked-in tables.
+The scalar functions in [src/math](src/math) target the rounding of the macOS math library used by the Apple silicon reference build of R. The lookup tables use powers of two, logarithms and decimal scaling factors. Run [scripts/generate-math.py](scripts/generate-math.py) to regenerate them. Building and running the executable uses the checked-in tables.
+
+Windows builds using MSVC call [libm](https://github.com/rust-lang/libm) for fused multiply-add. It uses a hardware instruction where available and an exact software fallback on older processors. See [LICENSE-libm](LICENSE-libm) for the notices.
 
 The PNG reports and PDF labels outside ASCII use DejaVu Sans, distributed through the dejavu crate. The PDF writer embeds a subset of the glyphs used in those labels. See [LICENSE-DejaVu](LICENSE-DejaVu) for the Bitstream Vera and Arev notices.
 

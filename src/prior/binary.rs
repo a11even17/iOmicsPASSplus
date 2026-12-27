@@ -1,4 +1,4 @@
-use crate::math;
+use crate::math::{self, Fma};
 use anyhow::{Result, ensure};
 
 use super::dot;
@@ -35,7 +35,7 @@ fn deviance(eta: &[f64], y: &[usize]) -> f64 {
 fn project(v: &[f64], column: &mut [f64]) {
     let alpha = -dot(v, column) / v[0];
     for (x, &u) in column.iter_mut().zip(v) {
-        *x = alpha.mul_add(u, *x);
+        *x = alpha.fma(u, *x);
     }
 }
 
@@ -113,7 +113,7 @@ fn solve(columns: &mut [Vec<f64>], rhs: &mut [f64], beta: &mut [f64]) -> Result<
         );
         beta[pivot[j]] = value;
         for (y, &x) in rhs[..j].iter_mut().zip(&columns[j]) {
-            *y = (-value).mul_add(x, *y);
+            *y = (-value).fma(x, *y);
         }
     }
     Ok(())

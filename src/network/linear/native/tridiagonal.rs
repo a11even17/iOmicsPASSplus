@@ -3,6 +3,7 @@ use super::{
     glasso::{add_scaled, dot},
     householder::reflector,
 };
+use crate::math::Fma;
 
 pub(super) struct Tridiagonal {
     pub a: Dense,
@@ -73,7 +74,7 @@ pub(super) fn reduce(mut a: Dense) -> Tridiagonal {
             for (i, column) in trailing.chunks_exact(n).enumerate() {
                 let v = &column[j + 1 + i..];
                 add_scaled(&mut y[i..], v, alpha * x[i]);
-                y[i] = alpha.mul_add(dot(&v[1..], &x[i + 1..]), y[i]);
+                y[i] = alpha.fma(dot(&v[1..], &x[i + 1..]), y[i]);
             }
             if blocked {
                 let v = &prev[start * n..];

@@ -1,4 +1,4 @@
-use crate::math;
+use crate::math::{self, Fma};
 use std::io::Write;
 use std::path::Path;
 
@@ -222,7 +222,7 @@ fn adjust(d: f64, neighbors: [&[usize]; 2], value: impl Fn(usize) -> f64) -> f64
             }
         }
         if count > 0 {
-            weighted = (count as f64).mul_add(sum / valid as f64, weighted);
+            weighted = (count as f64).fma(sum / valid as f64, weighted);
             total += count;
         }
     }
@@ -235,7 +235,7 @@ fn adjust(d: f64, neighbors: [&[usize]; 2], value: impl Fn(usize) -> f64) -> f64
         return d;
     }
     let exp = math::exp((prop - 0.5) / 0.2);
-    ((2. * exp) / (1. + exp)).mul_add(avg, d)
+    ((2. * exp) / (1. + exp)).fma(avg, d)
 }
 
 pub fn thresholds(threshold: f64, maxima: &[f64]) -> Vec<f64> {
