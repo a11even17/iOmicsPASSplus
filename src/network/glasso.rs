@@ -23,7 +23,7 @@ pub(super) fn path(s: &Dense, lambdas: &[f64], mut visit: impl FnMut(usize, &Fit
     // the smallest penalty is fitted first, only keep the last fit for the next warm start
     let mut last = None;
     for (idx, &lambda) in lambdas.iter().enumerate().rev() {
-        let fit = solve(s, lambda, last.as_ref())?;
+        let fit = solve(s, lambda, last)?;
         visit(idx, &fit);
         last = Some(fit);
     }
@@ -74,44 +74,28 @@ fn components(s: &Dense, lambda: f64) -> (Vec<Vec<usize>>, Vec<bool>) {
     (blocks, singleton)
 }
 
-fn solve(s: &Dense, lambda: f64, previous: Option<&Fit>) -> Result<Fit> {
-    let n = s.nrows();
-    let (blocks, singleton) = components(s, lambda);
-    let mut precision = Dense::zeros(n, n);
-    let mut covariance = Dense::zeros(n, n);
-    let mut edges = 0;
-    let mut log_det = 0.;
-    let mut trace = 0.;
-    let mut hit_limit = false;
-    for i in 0..n {
-        let d = s[(i, i)] + lambda;
-        ensure!(
-            d > 0. && d.is_finite(),
-            "invalid variance at feature {}",
-            i + 1
-        );
-        covariance[(i, i)] = d;
-        precision[(i, i)] = 1. / d;
-        if singleton[i] {
-            log_det -= d.ln();
-            trace += s[(i, i)] / d;
-        }
-    }
-    for nodes in blocks {
-        let m = nodes.len();
-        let extract = |a: &Dense| Dense::from_fn(m, m, |i, j| a[(nodes[i], nodes[j])]);
-        let sample = extract(s);
-        let (mut w, mut theta) = match previous {
-            Some(prev) => (extract(&prev.covariance), extract(&prev.precision)),
-            None => (sample.clone(), Dense::identity(m, m)),
-        };
+#[derive(Default)]
+struct Totals {
+    edges: usize,
+    log_det: f64,
+    trace: f64,
+    hit_limit: bool,
+}
 
+impl Totals {
+    fn fit_block(
+        &mut self,
+        sample: &Dense,
+        lambda: f64,
+        w: &mut Dense,
+        theta: &mut Dense,
+    ) -> Result<()> {
         for tol in [1e-4, 1e-8] {
-            hit_limit |= descend(&sample, &mut w, &mut theta, lambda, tol);
-            let raw = residual(&w, &theta);
-            symmetrize(&mut theta);
-            let det = scaled_log_det(&theta)?;
-            let projected = residual(&w, &theta);
+            self.hit_limit |= descend(sample, w, theta, lambda, tol);
+            let raw = residual(w, theta);
+            symmetrize(theta);
+            let det = scaled_log_det(theta)?;
+            let projected = residual(w, theta);
             ensure!(
                 raw.is_finite() && projected.is_finite(),
                 "non-finite glasso result at lambda {lambda}"
@@ -125,22 +109,77 @@ fn solve(s: &Dense, lambda: f64, previous: Option<&Fit>) -> Result<Fit> {
                 projected <= 0.01 && raw <= 0.01,
                 "inconsistent covariance and precision at lambda {lambda}"
             );
-            log_det += det;
+            self.log_det += det;
             break;
         }
         let mut block_trace = 0.;
-        for (j, &col) in nodes.iter().enumerate() {
-            block_trace += dot(theta.column(j).as_slice(), sample.column(j).as_slice());
-            for (i, &row) in nodes.iter().enumerate() {
-                let t = theta[(i, j)];
-                precision[(row, col)] = t;
-                covariance[(row, col)] = w[(i, j)];
-                edges += usize::from(i < j && t != 0.);
+        for (j, column) in theta.column_iter().enumerate() {
+            block_trace += dot(column.as_slice(), sample.column(j).as_slice());
+            self.edges += column.as_slice()[..j].iter().filter(|&&x| x != 0.).count();
+        }
+        self.trace += block_trace;
+        Ok(())
+    }
+}
+
+fn solve(s: &Dense, lambda: f64, previous: Option<Fit>) -> Result<Fit> {
+    let n = s.nrows();
+    let (blocks, singleton) = components(s, lambda);
+    let full = blocks.first().is_some_and(|nodes| nodes.len() == n);
+    let warm = previous.is_some();
+    let (mut covariance, mut precision) = match previous {
+        Some(fit) => (fit.covariance, fit.precision),
+        None if full => (s.clone(), Dense::identity(n, n)),
+        None => (Dense::zeros(n, n), Dense::zeros(n, n)),
+    };
+    let mut total = Totals::default();
+    for i in 0..n {
+        let d = s[(i, i)] + lambda;
+        ensure!(
+            d > 0. && d.is_finite(),
+            "invalid variance at feature {}",
+            i + 1
+        );
+        if singleton[i] {
+            if warm {
+                covariance.column_mut(i).fill(0.);
+                precision.column_mut(i).fill(0.);
+            }
+            covariance[(i, i)] = d;
+            precision[(i, i)] = 1. / d;
+            total.log_det -= d.ln();
+            total.trace += s[(i, i)] / d;
+        }
+    }
+
+    if full {
+        // one connected component already has the right order, fit directly in the warm start
+        total.fit_block(s, lambda, &mut covariance, &mut precision)?;
+    } else {
+        for nodes in blocks {
+            let m = nodes.len();
+            let extract = |a: &Dense| Dense::from_fn(m, m, |i, j| a[(nodes[i], nodes[j])]);
+            let sample = extract(s);
+            let (mut w, mut theta) = if warm {
+                (extract(&covariance), extract(&precision))
+            } else {
+                (sample.clone(), Dense::identity(m, m))
+            };
+            total.fit_block(&sample, lambda, &mut w, &mut theta)?;
+            // the components don't share columns, clear the old links only after reading this block
+            for (j, &col) in nodes.iter().enumerate() {
+                if warm {
+                    covariance.column_mut(col).fill(0.);
+                    precision.column_mut(col).fill(0.);
+                }
+                for (i, &row) in nodes.iter().enumerate() {
+                    precision[(row, col)] = theta[(i, j)];
+                    covariance[(row, col)] = w[(i, j)];
+                }
             }
         }
-        trace += block_trace;
     }
-    let log_likelihood = log_det - trace;
+    let log_likelihood = total.log_det - total.trace;
     ensure!(
         log_likelihood.is_finite(),
         "non-finite likelihood at lambda {lambda}"
@@ -148,9 +187,9 @@ fn solve(s: &Dense, lambda: f64, previous: Option<&Fit>) -> Result<Fit> {
     Ok(Fit {
         precision,
         covariance,
-        edges,
+        edges: total.edges,
         log_likelihood,
-        hit_limit,
+        hit_limit: total.hit_limit,
     })
 }
 
@@ -185,6 +224,7 @@ struct ActiveBlock {
     values: Vec<f64>,
     matrix: Vec<f64>,
     sample: Vec<f64>,
+    diagonal: Vec<f64>,
     residuals: Vec<f64>,
 }
 
@@ -212,36 +252,50 @@ impl ActiveBlock {
             return mass;
         }
         // the active set stays fixed inside this loop, gather its columns once in activation order
+        let n = active.len();
         self.values.clear();
         self.sample.clear();
+        self.diagonal.clear();
         self.matrix.clear();
-        self.matrix.reserve(active.len() * active.len());
-        for &j in active {
+        self.matrix.reserve(n * (n - 1) / 2);
+        for (i, &j) in active.iter().enumerate() {
             self.values.push(beta[j]);
             self.sample.push(s[j]);
             let column = w.column(j);
-            self.matrix.extend(active.iter().map(|&k| column[k]));
+            self.diagonal.push(column[j]);
+            self.matrix
+                .extend(active[i + 1..].iter().map(|&k| column[k]));
         }
-        let values = &mut self.values;
-        self.residuals.resize(active.len(), 0.);
-        let columns = self.matrix.chunks_exact(active.len());
+        let values = self.values.as_mut_slice();
+        self.residuals.resize(n, 0.);
+        let residuals = self.residuals.as_mut_slice();
+        let diag = self.diagonal.as_slice();
+        let sample = self.sample.as_slice();
         for _ in 1..10000 {
             change = 0.;
             mass = 0.;
-            for (j, col) in columns.clone().enumerate() {
-                self.residuals[j] = values[j].mul_add(col[j], self.sample[j]);
+            for (((r, &b), &d), &s) in residuals
+                .iter_mut()
+                .zip(values.iter())
+                .zip(diag)
+                .zip(sample)
+            {
+                *r = b.mul_add(d, s);
             }
-            for (j, col) in columns.clone().enumerate() {
-                let mut r = self.residuals[j];
-                for (&x, &b) in col[j..].iter().zip(&values[j..]) {
+            let mut matrix = self.matrix.as_slice();
+            for (j, &d) in diag.iter().enumerate() {
+                let (col, rest) = matrix.split_at(n - j - 1);
+                matrix = rest;
+                let mut r = (-d).mul_add(values[j], residuals[j]);
+                for (&x, &b) in col.iter().zip(&values[j + 1..]) {
                     r = (-x).mul_add(b, r);
                 }
-                let b = shrink(r, col[j], lambda);
+                let b = shrink(r, d, lambda);
                 mass += b.abs();
                 change += (b - values[j]).abs();
                 values[j] = b;
-                // w is symmetric, carry this term into each later residual before its turn
-                add_scaled(&mut self.residuals[j + 1..], &col[j + 1..], -b);
+                // the same triangle supplies the earlier terms for the next coordinates
+                add_scaled(&mut residuals[j + 1..], col, -b);
             }
             if mass == 0. || change / mass <= tol {
                 break;
@@ -560,6 +614,33 @@ mod tests {
         assert_eq!(fit.precision[(1, 1)], 1. / 1.5);
         let expected = -(3.5f64 * 1.5).ln() - 3. / 3.5 - 1. / 1.5;
         assert!((fit.log_likelihood - expected).abs() < 1e-14);
+    }
+
+    #[test]
+    fn warm_starts_clear_connections_when_a_block_splits() {
+        let mut s = Dense::identity(5, 5);
+        for (i, j, value) in [(0, 2, 0.45), (1, 3, -0.41), (1, 4, 0.12), (2, 4, 0.15)] {
+            s[(i, j)] = value;
+            s[(j, i)] = value;
+        }
+        path(&s, &[0.5, 0.2, 0.05], |idx, fit| {
+            if idx == 2 {
+                assert_ne!(fit.precision[(1, 4)], 0.);
+                assert_ne!(fit.precision[(2, 4)], 0.);
+            } else {
+                let groups = [0, 1, 0, 1, 2];
+                for i in 0..5 {
+                    for j in 0..5 {
+                        if i != j && (idx == 0 || groups[i] != groups[j]) {
+                            assert_eq!(fit.precision[(i, j)], 0.);
+                            assert_eq!(fit.covariance[(i, j)], 0.);
+                        }
+                    }
+                }
+                assert_eq!(fit.edges, 2 * idx);
+            }
+        })
+        .unwrap();
     }
 
     #[test]
