@@ -8,5 +8,6 @@
 ^tests$
 ^src/.*\.rs$
 ^THIRD_PARTY\.md$
+^RUST\.md$
 ^build\.rs$
 ^LICENSE-DejaVu$

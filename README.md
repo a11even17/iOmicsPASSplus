@@ -1,4 +1,22 @@
 # iOmicsPASS+
+
+## Rust command line
+
+The `rust` branch includes a standalone CLI and library for network inference, signature discovery, pathway enrichment, clinical priors, prediction and reports. The default build uses Rust throughout and runs without R or a GUI.
+
+From the repository root, use a current stable Rust toolchain and a fresh output directory.
+
+```sh
+cargo build --release --locked
+bin=target/release/iomicspass
+out=$(mktemp -d)
+"$bin" run tests/fixtures/discovery/input_param "$out" --seed 42 --plot-cv
+```
+
+The example selects 20 of 21 edges for 14 samples at threshold 1.1. Open `$out/CVplot_Penalty.pdf` for the cross-validation curve or use `$out/PredictiveEdges_Parameters.txt` to score new samples.
+
+See the [Rust guide](RUST.md) for a full example, input formats, the optional reference LAPACK build and how to check results against R. The original R package and Shiny app remain available below.
+
 ## Integrative -Omics Predictive Analysis of Subnetwork Signatures (Version II - *An R-package*)
 
 To start, either download `iOmicsPASSplus.zip` file and unzip to local directory or use command line/Terminal to clone the entire github directory:

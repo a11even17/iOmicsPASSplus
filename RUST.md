@@ -1,0 +1,106 @@
+# Running iOmicsPASS+ in Rust
+
+Build with `cargo build --release --locked` on the `rust` branch. The executable is `target/release/iomicspass` (`iomicspass.exe` on Windows). The default build needs no R installation, C++ compiler or external linear algebra library. The Rust library exposes the same analysis routines through [src/lib.rs](src/lib.rs).
+
+## From measurements to predictions
+
+Run this example from the repository root in a POSIX shell. It uses seven measurements from the bundled Tulip example. The group, batch and numeric covariate in [example.tsv](tests/fixtures/network/example.tsv) are synthetic. Scoring the same 17 samples checks that the saved model can be reused. It does not estimate performance on new data.
+
+```sh
+bin=target/release/iomicspass
+work=$(mktemp -d)
+data=tests/fixtures/network
+
+"$bin" network "$work/calibration" --x "$data/X.tsv" --y "$data/Y.tsv" \
+  --names Protein,miRNA --criterion CV --num-lambda 6 --folds 3 --no-plots
+
+"$bin" network "$work/net" --x "$data/X.tsv" --y "$data/Y.tsv" \
+  --names Protein,miRNA --lambda 0.3440879477580908 \
+  --prior-network "$data/prior.tsv" --no-plots
+
+"$bin" prior "$data/example.tsv" "$work/priors.tsv" --categorical batch
+
+"$bin" params "$work/input_param" --x "$work/net/Combined_data.txt" \
+  --within "$work/net/Estimated_Network_glasso.txt" \
+  --phenotype "$data/example.tsv" --prior "$work/priors.tsv" \
+  --standardize false --folds 3 --min-thres 0
+
+"$bin" run "$work/input_param" "$work/results" --seed 42 --plot-cv
+"$bin" plot-cv "$work/results" "$work/cv.pdf"
+
+"$bin" predict "$work/results/PredictiveEdges_Parameters.txt" \
+  "$work/net/Combined_data.txt" "$work/predictions.tsv" \
+  --prior "$work/priors.tsv" --no-standardize
+```
+
+The first call prints the selected penalty. The second uses that value to fit seven graphical lasso edges and four hybrid edges, two of which overlap. Use the penalty printed for your own data. The combined matrix has already been logged and standardized, so the later commands skip both transformations. The explicit threshold of zero keeps all seven edges for this example. Omit `--min-thres` to let cross-validation choose it.
+
+`$work/predictions.tsv` contains one row per sample with discriminant scores, probabilities and the assigned class. For a held-out set, use a separate measurement table and create matching priors with `prior --test`.
+
+## Files and commands
+
+Use tab-separated text with a header and UTF-8 names. Use `NA` or an empty numeric field for a missing measurement. Keep sample IDs consistent across files. A path inside a parameter file is resolved from the working directory of `run`. Absolute paths are useful when you move the parameter file. Use a fresh output directory for each analysis. Files unrelated to the current run are left in place.
+
+| R entry point | Rust command | Result |
+| --- | --- | --- |
+| `createInputParam` | `params FILE` | A parameter file for discovery |
+| `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
+| `Plot_CrossValidation` | `plot-cv INPUT [PDF]` | Cross-validation plot from a directory or `CVerrors.txt` |
+| `createPrior` | `prior TRAIN OUTPUT` | Fitted class probabilities for training or test samples |
+| `Predict.iOmicsPASS` | `predict PARAMETERS DATA OUTPUT` | Per-sample predictions from the saved edge table |
+| `NetDeconvolute` | `network [OUT]` | Calibration scores or a fitted network, with optional hybrid fusion |
+
+Use `iomicspass COMMAND --help` for flags. Set `RAYON_NUM_THREADS` to limit parallel work, especially when fitting several large covariance matrices at once.
+
+### Discovery
+
+- Supply `--x` with one feature per row, the name in the first column and sample IDs in the header. The first two columns of `--phenotype` give sample ID and class. Additional columns are ignored for discovery.
+- `--within` takes two X features and a direction of `1` or `-1` per row. For cross-layer edges supply `--y` and `--between`, with X first and Y second. Only edges consistent with the observed direction survive. For a third matrix supply `--z` and `--normalize-by X` or `--normalize-by Y`.
+- `--log` and `--standardize` each accept one boolean or comma-separated flags in X,Y,Z order. Discovery uses base-2 logs. Filtering uses `--min-obs` and `--min-prop` within each group. `--impute`, `--k` and `--block-size` control the legacy KNN path.
+- `--pathway` enables enrichment. Its columns are feature, pathway ID and annotation. Set `--bg-prop`, `--min-bg-size` and `--min-sig-size` to filter pathways. `--prior` takes an ID column followed by one probability column per class.
+- `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. The default output directory is `iOmicsPASS/Output`.
+- Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version.
+- The main tables are `EdgesSelected_minThres.txt`, `AttributesTable.txt`, `SampleClass_Probabilities.txt` and `PredictiveEdges_Parameters.txt`. Enrichment writes up and down tables per class. See the [seeded output fixture](tests/fixtures/discovery/expected) for the complete set.
+
+### Clinical priors and prediction
+
+`prior` reads an ID column, an outcome named `Group` by default and the remaining covariates. Change the outcome with `--outcome`. Text predictors are categorical. Use `--categorical batch,site` for explicit factors, including numeric codes. The fit uses complete rows and switches from binomial logistic regression to a multinomial model above two groups. `--test` accepts IDs and the same predictors with their training levels.
+
+`predict` reads `PredictiveEdges_Parameters.txt` and a feature-by-sample table. `--log2` transforms raw values before the default standardization. Use `--no-standardize` on preprocessed data. `--prop` sets the minimum fraction of required features, by default 0.8. Only complete edges are scored. With `--prior`, supply probabilities for the samples being scored. Otherwise each class has the same prior.
+
+### Network inference
+
+- Supply `--x` and optionally `--y` and `--z` with at least ten shared samples. `--names` sets the data type labels. Network inference takes natural logs of positive values and standardizes by feature unless `--no-log` or `--no-standardize` is set. `--correlation` fits from correlations. Each feature must have at least half of its measurements observed.
+- For multiple layers PCA uses complete features and is skipped if fewer than 70% are complete or fewer than two remain. Use `--no-outliers` to keep flagged samples or `--skip-pca` to skip this step entirely.
+- Without `--lambda`, calibration writes `CalibrationScores_glasso.csv` and stops. Choose `--criterion AIC`, `BIC`, `eBIC` (default) or `CV`. Set `--num-lambda` and `--folds`, or give a descending grid such as `--lambdas 0.6,0.4,0.25,0.15,0.1`. The R fallback order applies when a criterion selects the first penalty.
+- With a fixed `--lambda`, the output includes `Combined_data.txt`, `Estimated_Network_glasso.txt`, `glasso_estimated_icov.txt` and `PartialCorrelation_icov.txt`. For hybrid fusion, `--prior-network` takes two feature names, a sign and two layer codes (`X`, `Y` or `Z`). `--cutoff` defaults to 0.5. The additional edge list is `Fusednetwork_hybridmethod.txt`.
+- The default network output directory is `Output`. `--input-dir DIR` also copies the combined matrix and edge lists to a discovery input directory. `--tag` adds a suffix to plot names. `--no-plots` skips rendering. Above 2,000 features disable the heatmaps with `--no-covariance-plot` or `--no-plots`.
+
+## Reproducing the reference results
+
+The primary reference is the R package's current Rcpp path. The CLI writes the original table names, column order and numeric formats. PDF and PNG reports are drawn in Rust and differ in rendering and file bytes. The implementations and licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+The standalone build uses Rust linear algebra. When the covariance is singular, different eigenvalue or SVD implementations can change the last digits of the matrix or calibration scores. For strict comparisons build with `--features reference-lapack` on the same machine as R. The build looks for `libRlapack` under `R_HOME` or `R RHOME` and otherwise links the system LAPACK. That library must remain available at runtime. Math libraries and R locale settings can also change the final digits or factor order across systems.
+
+Several details matter for reproducing the original behavior.
+
+- The seed uses MT19937 with the libc++ shuffle order. The original C++ chooses a random seed and its shuffle depends on the platform. Discovery CV and the final classifier use different default priors.
+- The Rcpp standard deviation includes the missing sentinel even when the mean skips it. The legacy KNN counter stays at zero, so only a feature named `ID0` receives the estimates. Z normalization retains the original tag lookups and feature intersection order.
+- Prediction centers each feature and indexes the standard deviations by sample, as in `Predict.iOmicsPASS`. With more samples than feature rows, later samples can tie. Binary prior columns follow the first-seen group order even when the fit uses sorted factor levels.
+- For undefined reads in the original, the Rust distance calculation starts at zero across leading gaps and the direction filter uses zero for an absent Y column. That sample stays out of the fit. A guaranteed hypergeometric hit has probability one even at the lower boundary where Boost can reject the CDF argument.
+- Empty networks retain their headers. Hybrid fusion keeps the prior matrix square and counts unique unordered overlapping pairs. The R comparison bypasses two failing helper calls for this case while retaining the R scoring and cutoff calculations.
+
+### Checks
+
+`cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
+
+The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The scripts compare table bytes and report the first changed cell in each file.
+
+```sh
+cargo build --release --locked
+Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress
+Rscript scripts/check-models.R target/release/iomicspass
+Rscript scripts/check-network.R target/release/iomicspass
+cargo build --release --locked --features reference-lapack --target-dir target/reference
+Rscript scripts/check-network.R target/reference/release/iomicspass --large
+```
