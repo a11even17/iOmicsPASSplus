@@ -1,31 +1,24 @@
 use super::pdf::{Axis, BLACK, Frame, GRAY, PALETTE, Page, RED, Text};
 use crate::matrix::moments;
 use crate::table::{Table, number};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use csv::StringRecord;
 use std::path::Path;
 
-struct Row {
-    threshold: f64,
-    error: f64,
+pub(crate) struct Row {
+    pub(crate) threshold: f64,
+    pub(crate) error: f64,
     group_errors: Vec<f64>,
     edges: String,
     mean_edges: String,
 }
 
-fn read(path: &Path) -> Result<(Vec<String>, Vec<Row>)> {
+pub(crate) fn read(path: &Path) -> Result<(Vec<String>, Vec<Row>)> {
     let mut table = Table::open(path)?;
-    let field = |name: &str| {
-        table
-            .header
-            .iter()
-            .position(|key| key == name)
-            .with_context(|| format!("missing {name} in {}", path.display()))
-    };
-    let threshold = field("Threshold")?;
-    let overall = field("CVerror")?;
-    let selected = field("NumEdgesSelected")?;
-    let mean = field("MeanCV_NumEdgesSelected")?;
+    let threshold = table.column("Threshold")?;
+    let overall = table.column("CVerror")?;
+    let selected = table.column("NumEdgesSelected")?;
+    let mean = table.column("MeanCV_NumEdgesSelected")?;
     let (cols, groups): (Vec<_>, Vec<_>) = table
         .header
         .iter()

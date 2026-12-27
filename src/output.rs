@@ -1,10 +1,19 @@
 use std::fmt::{self, Display, Write as _};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use arrayvec::ArrayString;
+
+pub fn publish(dir: &Path, output: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let dest = output.join(entry.file_name());
+        fs::rename(entry.path(), &dest).with_context(|| format!("saving {}", dest.display()))?;
+    }
+    Ok(())
+}
 
 pub fn write_file(
     path: &Path,

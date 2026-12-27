@@ -14,6 +14,7 @@ use crate::output::{RNum, write_file};
 use crate::table::{Table, number};
 
 pub use adjust::Correction;
+pub(crate) use counts::node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Analysis {

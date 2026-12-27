@@ -257,11 +257,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
             limit,
         )
     };
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let dest = output.join(entry.file_name());
-        fs::rename(entry.path(), &dest).with_context(|| format!("saving {}", dest.display()))?;
-    }
+    crate::output::publish(dir, output)?;
     Ok(Summary {
         samples: data.samples.len(),
         features: data.names.len(),

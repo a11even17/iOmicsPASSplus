@@ -29,6 +29,13 @@ impl Table {
         })
     }
 
+    pub fn column(&self, name: &str) -> Result<usize> {
+        self.header
+            .iter()
+            .position(|s| s == name)
+            .with_context(|| format!("missing {name} in {}", self.path.display()))
+    }
+
     pub fn read(&mut self, row: &mut csv::StringRecord) -> Result<bool> {
         self.reader
             .read_record(row)

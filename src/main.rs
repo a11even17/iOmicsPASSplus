@@ -28,6 +28,23 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
+    /// filter saved edges and summarize class predictions, hubs and top edges
+    Summarize {
+        input: PathBuf,
+        output: PathBuf,
+        /// filter the fitted edges at this threshold without refitting
+        #[arg(long)]
+        threshold: Option<f64>,
+        /// fitted threshold, defaults to the first minimum in CVerrors.txt
+        #[arg(long, conflicts_with = "params")]
+        min_thres: Option<f64>,
+        /// read an explicit MIN_THRES from the original input_param
+        #[arg(long)]
+        params: Option<PathBuf>,
+        /// rank by this group instead of the average magnitude
+        #[arg(long)]
+        group: Option<String>,
+    },
     /// test pathways against genes or network edges, or adjust saved enrichment results
     Enrich(Box<cli::enrichment::Enrichment>),
     /// calibrate or infer a graphical lasso network
@@ -179,7 +196,15 @@ fn main() -> Result<()> {
         && !name.starts_with('-')
         && !matches!(
             name,
-            "run" | "params" | "predict" | "prior" | "network" | "enrich" | "plot-cv" | "help"
+            "run"
+                | "params"
+                | "predict"
+                | "prior"
+                | "network"
+                | "summarize"
+                | "enrich"
+                | "plot-cv"
+                | "help"
         )
         && std::path::Path::new(name).is_file()
     {
@@ -198,6 +223,39 @@ fn main() -> Result<()> {
             };
             let output = output.unwrap_or_else(|| input.with_file_name("CVplot_Penalty.pdf"));
             iomicspass::report::plot_cv(&input, &output, compact)
+        }
+        Command::Summarize {
+            input,
+            output,
+            threshold,
+            min_thres,
+            params,
+            group,
+        } => {
+            let min_thres = match params {
+                Some(path) => Config::read(&path)?.min_thres,
+                None => min_thres,
+            };
+            let opts = iomicspass::summary::Options {
+                threshold,
+                min_thres,
+                group,
+            };
+            let stats = iomicspass::summary::summarize(&input, &output, &opts)?;
+            println!(
+                "{} edges, {} samples, {}% accuracy",
+                stats.selected, stats.samples, stats.accuracy
+            );
+            if stats.accuracy != stats.label_accuracy && stats.samples > 0 {
+                eprintln!(
+                    "warning, the confusion matrix diagonal differs from the {}% of predictions matching by class name",
+                    stats.label_accuracy
+                );
+            }
+            if let Some(cv) = stats.cv_error {
+                println!("{cv}% CV error at the nearest saved threshold");
+            }
+            Ok(())
         }
         Command::Enrich(args) => args.run(),
         Command::Network(args) => args.run(),

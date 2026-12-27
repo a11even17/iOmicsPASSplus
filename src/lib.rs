@@ -11,3 +11,4 @@ pub mod predict;
 pub mod prior;
 pub mod report;
 mod stats;
+pub mod summary;

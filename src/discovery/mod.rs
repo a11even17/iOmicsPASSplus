@@ -119,11 +119,7 @@ pub fn run(cfg: &Config, output: &Path, options: RunOptions) -> Result<Summary> 
     {
         data.enrich(cfg, path, &selected, dir)?;
     }
-    for file in fs::read_dir(dir)? {
-        let file = file?;
-        let dest = output.join(file.file_name());
-        fs::rename(file.path(), &dest).with_context(|| format!("saving {}", dest.display()))?;
-    }
+    crate::output::publish(dir, output)?;
     Ok(Summary {
         samples: data.samples.common.len(),
         edges: data.graph.edges.len(),

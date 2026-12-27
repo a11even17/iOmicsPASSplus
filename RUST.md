@@ -45,6 +45,7 @@ Use tab-separated text with a header and UTF-8 names. Use `NA` or an empty numer
 | --- | --- | --- |
 | `createInputParam` | `params FILE` | A parameter file for discovery |
 | `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
+| Saved results in the app | `summarize INPUT OUT` | Filtered edges, top nodes, top edges and confusion counts |
 | Gene and network enrichment in the app | `enrich MODE INPUT OUTPUT` | Direction-specific pathway tests, corrections and cutoffs |
 | `Plot_CrossValidation` | `plot-cv INPUT [PDF]` | Cross-validation plot from a directory or `CVerrors.txt` |
 | `createPrior` | `prior TRAIN OUTPUT` | Fitted class probabilities for training or test samples |
@@ -62,6 +63,12 @@ Use `iomicspass COMMAND --help` for flags. Set `RAYON_NUM_THREADS` to limit para
 - `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. The default output directory is `iOmicsPASS/Output`.
 - Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version.
 - The main tables are `EdgesSelected_minThres.txt`, `AttributesTable.txt`, `SampleClass_Probabilities.txt` and `PredictiveEdges_Parameters.txt`. Enrichment writes up and down tables per class. See the [seeded output fixture](tests/fixtures/discovery/expected) for the complete set.
+
+### Inspect a saved run
+
+`summarize RESULTS OUT` reads the selected edges, sample probabilities and optional CV table. It writes `EdgesSelected.txt`, `TopNodes.txt`, `TopEdges.txt` and `ConfusionMatrix.txt`. Set `--group NAME` to rank edges by one class. Otherwise the top ten are ranked by mean absolute score. The app looks for lowercase `_diknew` for display and falls back to the magnitude when the saved column is `_dikNew`.
+
+Use `--threshold VALUE` to filter the existing edges by the app's strict cutoff. Supply `--params FILE` for a fixed fit or `--min-thres VALUE` for the exact threshold printed by `run`. Otherwise the first minimum in the saved CV table provides the fitted threshold, with the precision of that table. This operation cannot recover discarded edges. It leaves sample predictions unchanged and reports the error at the nearest saved CV threshold. The CLI warns if the app's diagonal accuracy differs from the percentage matching by class name.
 
 ### Additional enrichment tests
 
@@ -121,6 +128,7 @@ cargo build --release --locked
 Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress
 Rscript scripts/check-models.R target/release/iomicspass
 Rscript scripts/check-enrichment.R target/release/iomicspass --large
+Rscript scripts/check-summary.R target/release/iomicspass
 Rscript scripts/check-network.R target/release/iomicspass
 cargo build --release --locked --features reference-lapack --target-dir target/reference
 Rscript scripts/check-network.R target/reference/release/iomicspass --large
