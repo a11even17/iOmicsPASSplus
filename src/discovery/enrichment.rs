@@ -81,7 +81,7 @@ impl Prepared {
         dir: &Path,
     ) -> Result<()> {
         let mut ids = HashMap::new();
-        let mut pairs = Vec::with_capacity(self.edge_count());
+        let mut pairs = Vec::with_capacity(self.graph.edges.len());
         for edge in &self.graph.edges {
             let a = intern(&mut ids, &self.rows[edge.a].name);
             let b = intern(&mut ids, &self.rows[edge.b].name);

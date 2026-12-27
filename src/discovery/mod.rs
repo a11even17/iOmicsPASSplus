@@ -14,30 +14,14 @@ use crate::Config;
 use data::{Assay, Feature, Samples};
 use graph::Graph;
 
-pub struct Prepared {
+struct Prepared {
     samples: Samples,
     rows: Vec<Feature>,
     graph: Graph,
     normalize: Option<char>,
 }
 
-impl Prepared {
-    pub fn fit_all(&self) -> Result<pam::Fit> {
-        self.fit(&self.samples.groups)
-    }
-
-    pub fn edge_count(&self) -> usize {
-        self.graph.edges.len()
-    }
-    pub fn sample_count(&self) -> usize {
-        self.samples.common.len()
-    }
-    pub fn feature_count(&self) -> usize {
-        self.rows.len()
-    }
-}
-
-pub fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared> {
+fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared> {
     cfg.validate()?;
     let mut samples = Samples::read(&cfg.phenotype)?;
     let mut rows = Vec::new();
@@ -113,7 +97,7 @@ pub fn run(cfg: &Config, output: &Path, options: RunOptions) -> Result<Summary> 
     let dir = stage.path();
     let data = prepare(cfg, dir, options.dump_imputed)?;
     data.write_expression(dir)?;
-    let fit = data.fit_all()?;
+    let fit = data.fit(&data.samples.groups)?;
     let mut seed = None;
     let mut threshold = cfg.min_thres.filter(|&t| t != crate::stats::NA);
     if cfg.cross_validate {
@@ -141,8 +125,8 @@ pub fn run(cfg: &Config, output: &Path, options: RunOptions) -> Result<Summary> 
         fs::rename(file.path(), &dest).with_context(|| format!("saving {}", dest.display()))?;
     }
     Ok(Summary {
-        samples: data.sample_count(),
-        edges: data.edge_count(),
+        samples: data.samples.common.len(),
+        edges: data.graph.edges.len(),
         selected: selected.edges.len(),
         errors,
         threshold,

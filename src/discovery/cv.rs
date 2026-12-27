@@ -44,56 +44,82 @@ struct Errors {
 }
 
 impl Prepared {
-    pub(super) fn scores(
-        &self,
-        fit: &Fit,
-        cut: &[f64],
-        samples: &[usize],
-        selected: Option<&[usize]>,
-    ) -> Vec<f64> {
-        let k = cut.len();
-        let mut scores = vec![0.; samples.len() * k];
-        let mut centroids = vec![0.; k];
-        // cv scores every edge, the final classification only uses surviving edges
-        let edges = &self.graph.edges;
-        let n = selected.map_or(edges.len(), <[usize]>::len);
-        for pos in 0..n {
-            let i = selected.map_or(pos, |ids| ids[pos]);
+    fn evaluate(&self, fit: &Fit, test: &[usize], grid: &[Vec<f64>]) -> Vec<Errors> {
+        let k = fit.mk.len();
+        let mut scores = vec![[0.; GRID]; test.len() * k];
+        let mut centroids = vec![[0.; GRID]; k];
+        let mut active = vec![0; k];
+        let mut selected = [0; GRID];
+
+        // keep the edge sum in order and score all penalties while the expression is in cache
+        for (i, edge) in self.graph.edges.iter().enumerate() {
             let sd = fit.si[i] + fit.so;
             let denom = sd * sd;
-            for (g, mu) in centroids.iter_mut().enumerate() {
-                *mu = fit.centroid(i, g, fit.shrink(i, g, cut));
+            let mut last = 0;
+            for g in 0..k {
+                let d = fit.adjusted[i * k + g].abs();
+                active[g] = grid.partition_point(|cut| d > cut[g]);
+                last = last.max(active[g]);
+                for (mu, cut) in centroids[g][..active[g]].iter_mut().zip(grid) {
+                    *mu = fit.centroid(i, g, fit.shrink(i, g, cut));
+                }
             }
-            for (&s, row) in samples.iter().zip(scores.chunks_exact_mut(k)) {
-                let x = self.expression(&edges[i], s, true);
-                for (score, mu) in row.iter_mut().zip(&centroids) {
-                    let d = x - mu;
-                    *score += d * d / denom;
+            for n in &mut selected[..last] {
+                *n += 1;
+            }
+            for (&s, row) in test.iter().zip(scores.chunks_exact_mut(k)) {
+                let x = self.expression(edge, s, true);
+                let delta = x - fit.center[i];
+                let base = delta * delta / denom;
+                for ((class, centers), &end) in row.iter_mut().zip(&centroids).zip(&active) {
+                    let (shrunk, rest) = class.split_at_mut(end);
+                    for (score, &mu) in shrunk.iter_mut().zip(centers) {
+                        let d = x - mu;
+                        *score += d * d / denom;
+                    }
+                    // once a class shrinks to zero the remaining penalties all use the same center
+                    for score in rest {
+                        *score += base;
+                    }
                 }
             }
         }
-        for (&s, row) in samples.iter().zip(scores.chunks_exact_mut(k)) {
-            for (g, val) in row.iter_mut().enumerate() {
-                *val -= 2. * self.samples.prior(s, g, selected.is_none()).ln();
+        for (&s, row) in test.iter().zip(scores.chunks_exact_mut(k)) {
+            for (g, class) in row.iter_mut().enumerate() {
+                let prior = 2. * self.samples.prior(s, g, true).ln();
+                for score in class {
+                    *score -= prior;
+                }
             }
         }
-        scores
+
+        selected
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| self.errors(test, &scores, i, n))
+            .collect()
     }
 
-    fn errors(&self, fit: &Fit, test: &[usize], cut: &[f64]) -> Errors {
-        let scores = self.scores(fit, cut, test, None);
-        let mut size = vec![0; cut.len()];
-        let mut misses = vec![0; cut.len()];
-        for (&s, row) in test.iter().zip(scores.chunks_exact(cut.len())) {
+    fn errors(
+        &self,
+        test: &[usize],
+        scores: &[[f64; GRID]],
+        index: usize,
+        selected: usize,
+    ) -> Errors {
+        let k = self.samples.labels.len();
+        let mut size = vec![0; k];
+        let mut misses = vec![0; k];
+        for (&s, row) in test.iter().zip(scores.chunks_exact(k)) {
             let g = self.samples.class[s];
             size[g] += 1;
             let mut best = 0;
             let mut tie = false;
             for i in 1..row.len() {
-                if row[i] < row[best] {
+                if row[i][index] < row[best][index] {
                     best = i;
                     tie = false;
-                } else if row[i] == row[best] {
+                } else if row[i][index] == row[best][index] {
                     tie = true;
                 }
             }
@@ -108,7 +134,7 @@ impl Prepared {
                 .zip(size)
                 .map(|(&m, n)| (n > 0).then(|| m as f64 / n as f64))
                 .collect(),
-            selected: fit.count(cut),
+            selected,
         }
     }
 
@@ -149,11 +175,7 @@ impl Prepared {
         let results: Vec<_> = training
             .par_iter()
             .zip(&tests)
-            .map(|(fit, test)| {
-                grid.iter()
-                    .map(|cut| self.errors(fit, test, cut))
-                    .collect::<Vec<_>>()
-            })
+            .map(|(fit, test)| self.evaluate(fit, test, &grid))
             .collect();
 
         let mut best = 0.;

@@ -36,6 +36,20 @@ source("R/RcppExports.R")
 source("R/Main.R")
 run(file.path(R.home("bin"), "Rscript"), c("scripts/export-tulip.R", work))
 
+# compare the generated parameters as well as the analysis they drive
+base <- file.path(normalizePath(work), "iOmicsPASS")
+input <- function(name) file.path(base, "inputFiles", name)
+for (tag in c("x", "xy", "cv")) {
+  path <- file.path(work, paste0("params_", tag))
+  run(exe, c("params", path, "--x", input("dataX.txt"), "--phenotype", input("subtypeF.txt"),
+             "--within", input("network_Within.txt"), "--log", "true",
+             if (tag != "x") c("--y", input("dataY.txt"), "--between", input("network_Between.txt"),
+                               "--pathway", input("pathwayF.txt")),
+             if (tag != "cv") c("--no-cv", "--min-thres", if (tag == "x") "2.4" else "1.8")))
+  expected <- file.path(base, paste0("input_param_", tag))
+  stopifnot(identical(readBin(path, "raw", file.size(path)), readBin(expected, "raw", file.size(expected))))
+}
+
 params <- readLines("tests/fixtures/discovery/input_param")
 params <- gsub("tests/fixtures/discovery", file.path(root,"tests/fixtures/discovery"), params, fixed = TRUE)
 save_case <- function(tag, lines) writeLines(lines, file.path(work,"iOmicsPASS",paste0("input_param_",tag)))

@@ -123,6 +123,33 @@ impl Prepared {
         })
     }
 
+    fn scores(&self, fit: &Fit, cut: &[f64], samples: &[usize], selected: &[usize]) -> Vec<f64> {
+        let k = cut.len();
+        let mut scores = vec![0.; samples.len() * k];
+        let mut centroids = vec![0.; k];
+        let edges = &self.graph.edges;
+        for &i in selected {
+            let sd = fit.si[i] + fit.so;
+            let denom = sd * sd;
+            for (g, mu) in centroids.iter_mut().enumerate() {
+                *mu = fit.centroid(i, g, fit.shrink(i, g, cut));
+            }
+            for (&s, row) in samples.iter().zip(scores.chunks_exact_mut(k)) {
+                let x = self.expression(&edges[i], s, true);
+                for (score, mu) in row.iter_mut().zip(&centroids) {
+                    let d = x - mu;
+                    *score += d * d / denom;
+                }
+            }
+        }
+        for (&s, row) in samples.iter().zip(scores.chunks_exact_mut(k)) {
+            for (g, val) in row.iter_mut().enumerate() {
+                *val -= 2. * self.samples.prior(s, g, false).ln();
+            }
+        }
+        scores
+    }
+
     pub fn classify(
         &self,
         fit: &Fit,
@@ -131,7 +158,7 @@ impl Prepared {
         dir: &Path,
     ) -> Result<usize> {
         let data = &self.samples;
-        let scores = self.scores(fit, cut, &data.common, Some(&selection.edges));
+        let scores = self.scores(fit, cut, &data.common, &selection.edges);
         let mut errors = 0;
         let mut prob = vec![0.; data.labels.len()];
         write_file(&dir.join("SampleClass_Probabilities.txt"), |out| {

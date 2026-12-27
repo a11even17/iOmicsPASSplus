@@ -38,6 +38,17 @@ impl Prepared {
         }
     }
 
+    fn expression_rows(&self, edges: &[Edge], out: &mut impl Write) -> Result<()> {
+        for edge in edges {
+            write!(out, "{}", edge.key)?;
+            for &s in self.samples.groups.iter().flatten() {
+                write!(out, "\t{}", Num(self.expression(edge, s, false)))?;
+            }
+            writeln!(out)?;
+        }
+        Ok(())
+    }
+
     pub fn write_expression(&self, dir: &Path) -> Result<()> {
         write_file(&dir.join("Expressiondata_edges.txt"), |out| {
             write!(out, "Edge")?;
@@ -45,12 +56,25 @@ impl Prepared {
                 write!(out, "\t{}", self.samples.ids[s])?;
             }
             writeln!(out)?;
-            for edge in &self.graph.edges {
-                write!(out, "{}", edge.key)?;
-                for &s in self.samples.groups.iter().flatten() {
-                    write!(out, "\t{}", Num(self.expression(edge, s, false)))?;
+            let edges = &self.graph.edges;
+            let chunk = (32768 / self.samples.common.len()).max(1);
+            if edges.len() <= chunk {
+                return self.expression_rows(edges, out);
+            }
+            // format a few batches at a time so the largest table never has to fit in memory
+            let workers = rayon::current_num_threads().min(edges.len().div_ceil(chunk));
+            let mut buffers = vec![Vec::new(); workers];
+            for batch in edges.chunks(chunk * workers) {
+                buffers
+                    .par_iter_mut()
+                    .zip(batch.par_chunks(chunk))
+                    .try_for_each(|(buf, rows)| {
+                        buf.clear();
+                        self.expression_rows(rows, buf)
+                    })?;
+                for buf in &buffers[..batch.len().div_ceil(chunk)] {
+                    out.write_all(buf)?;
                 }
-                writeln!(out)?;
             }
             Ok(())
         })
@@ -68,21 +92,42 @@ impl Prepared {
             .map(|g| (1. / g.len() as f64 + 1. / n as f64).sqrt())
             .collect();
         let edges = &self.graph.edges;
-        let mut center = Vec::with_capacity(edges.len());
-        let mut si = Vec::with_capacity(edges.len());
+        let mut center = vec![0.; edges.len()];
+        let mut si = vec![0.; edges.len()];
         let mut raw = vec![0.; edges.len() * classes];
-        for (edge, means) in edges.iter().zip(raw.chunks_exact_mut(classes)) {
-            let mut sum = 0.;
-            for (group, mu) in groups.iter().zip(means.iter_mut()) {
-                *mu = mean(group.iter().map(|&s| self.expression(edge, s, false)));
-                for &s in group {
-                    let delta = self.expression(edge, s, false) - *mu;
-                    sum += delta * delta;
+        // only hold one group's expression values per worker, the variance uses the same values again
+        let moments =
+            |values: &mut Vec<f64>,
+             (edge, mu, sd, means): (&Edge, &mut f64, &mut f64, &mut [f64])| {
+                let mut sum = 0.;
+                for (group, m) in groups.iter().zip(means.iter_mut()) {
+                    values.clear();
+                    values.extend(group.iter().map(|&s| self.expression(edge, s, false)));
+                    *m = mean(values.iter().copied());
+                    for &value in values.iter() {
+                        let delta = value - *m;
+                        sum += delta * delta;
+                    }
                 }
+                // each class contributes equally, even when the sample counts differ
+                *mu = mean(means.iter().copied());
+                *sd = (sum / (n - classes) as f64).sqrt();
+            };
+        if edges.len() * n >= 65536 {
+            (
+                edges,
+                &mut center,
+                &mut si,
+                raw.par_chunks_exact_mut(classes),
+            )
+                .into_par_iter()
+                .with_min_len(256)
+                .for_each_init(Vec::new, moments);
+        } else {
+            let mut values = Vec::new();
+            for (i, means) in raw.chunks_exact_mut(classes).enumerate() {
+                moments(&mut values, (&edges[i], &mut center[i], &mut si[i], means));
             }
-            // each class contributes equally, even when the sample counts differ
-            center.push(mean(means.iter().copied()));
-            si.push((sum / (n - classes) as f64).sqrt());
         }
         let so = median(&mut si.clone());
         for (i, row) in raw.chunks_exact_mut(classes).enumerate() {
@@ -92,12 +137,13 @@ impl Prepared {
         }
 
         let mut adjusted = vec![0.; raw.len()];
-        let smooth = |(i, row): (usize, &mut [f64])| {
+        let smooth = |scratch: &mut Vec<usize>, (i, row): (usize, &mut [f64])| {
             let edge = &edges[i];
             let left = &self.graph.links[edge.a];
             let right = &self.graph.links[edge.b];
+            let neighbors = merge(left, right, scratch);
             for (g, d) in row.iter_mut().enumerate() {
-                *d = adjust(raw[i * classes + g], left, right, |j| raw[j * classes + g]);
+                *d = adjust(raw[i * classes + g], neighbors, |j| raw[j * classes + g]);
             }
         };
         if edges.len() >= 4096 {
@@ -105,9 +151,12 @@ impl Prepared {
                 .par_chunks_mut(classes)
                 .enumerate()
                 .with_min_len(512)
-                .for_each(smooth);
+                .for_each_init(Vec::new, smooth);
         } else {
-            adjusted.chunks_mut(classes).enumerate().for_each(smooth);
+            let mut scratch = Vec::new();
+            for item in adjusted.chunks_mut(classes).enumerate() {
+                smooth(&mut scratch, item);
+            }
         }
         let mut maxima = vec![0.0_f64; classes];
         for row in adjusted.chunks_exact(classes) {
@@ -144,15 +193,25 @@ fn union<'a>(mut a: &'a [usize], mut b: &'a [usize]) -> impl Iterator<Item = usi
     })
 }
 
-fn adjust(d: f64, a: &Links, b: &Links, value: impl Fn(usize) -> f64) -> f64 {
+// all classes share the same two ordered lists, reuse the storage on the next edge
+fn merge<'a>(a: &Links, b: &Links, scratch: &'a mut Vec<usize>) -> [&'a [usize]; 2] {
+    scratch.clear();
+    scratch.extend(union(&a.within, &b.within));
+    let split = scratch.len();
+    scratch.extend(union(&a.between, &b.between));
+    let (within, between) = scratch.split_at(split);
+    [within, between]
+}
+
+fn adjust(d: f64, neighbors: [&[usize]; 2], value: impl Fn(usize) -> f64) -> f64 {
     let (mut agree, mut total) = (0, 0);
     let mut weighted = 0.;
     // the reference fuses the between term with the rounded within product
-    for (left, right) in [(&a.within, &b.within), (&a.between, &b.between)] {
-        let (mut count, mut valid, mut sum) = (0, 0, 0.);
-        for j in union(left, right) {
+    for edges in neighbors {
+        let count = edges.len();
+        let (mut valid, mut sum) = (0, 0.);
+        for &j in edges {
             let x = value(j);
-            count += 1;
             if x != NA {
                 sum += x;
                 valid += 1;
@@ -228,8 +287,10 @@ mod tests {
             between: vec![1],
             within: vec![2],
         };
-        let d = adjust(1., &a, &b, |i| [3., -2., -1.][i]);
+        let mut scratch = Vec::new();
+        let neighbors = merge(&a, &b, &mut scratch);
+        let d = adjust(1., neighbors, |i| [3., -2., -1.][i]);
         assert_eq!(d, 1.75);
-        assert_eq!(adjust(-2., &a, &b, |_| 1.), -2.);
+        assert_eq!(adjust(-2., neighbors, |_| 1.), -2.);
     }
 }
