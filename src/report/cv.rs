@@ -8,7 +8,7 @@ use std::path::Path;
 pub(crate) struct Row {
     pub(crate) threshold: f64,
     pub(crate) error: f64,
-    group_errors: Vec<f64>,
+    pub(super) group_errors: Vec<f64>,
     edges: String,
     mean_edges: String,
 }
@@ -53,7 +53,7 @@ pub(crate) fn read(path: &Path) -> Result<(Vec<String>, Vec<Row>)> {
     Ok((groups, rows))
 }
 
-fn rounded(value: f64) -> String {
+pub(super) fn rounded(value: f64) -> String {
     let label = format!("{value:.3}");
     label.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

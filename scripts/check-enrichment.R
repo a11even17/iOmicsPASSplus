@@ -8,6 +8,7 @@ dir.create(ref, recursive = TRUE)
 dir.create(rust)
 .hgnc_all <- unique(readRDS("inst/extdata/hgnc_genes.rds")$symbol)
 .hgnc_protein_product <- readRDS("inst/extdata/hgnc_protein_product.rds")
+bubble_dims <- eval(statement(server, "<-", as.name(".bubble_dims")))
 gene <- reactive_fn("gene_pathway_data")
 network <- reactive_fn("pathway_data")
 compute <- server_fn(statement(server, "observeEvent", quote(input$run_net_enrich)))
@@ -32,11 +33,16 @@ check <- function(name, mode, group, correction = "BH", direction = "both", laye
   expected <- if (mode == "gene") gene() else network()
   filename <- paste0(name, ".tsv")
   write(expected %||% data.frame(), file.path(ref, filename))
-  run(exe, c("enrich", mode, results, file.path(rust, filename), "--params", params,
+  plot <- file.path(work, "report.png")
+  run(exe, c("enrich", mode, results, file.path(rust, filename), "--params", params, "--plot", plot,
              "--group", group, "--direction", direction, "--correction", correction,
              "--p-value", pcut, "--fdr", fdr,
              if (mode == "gene") c("--layer", layer, "--class", class, "--min-genes", minbg,
                if (is.null(file)) c("--background", bg) else c("--custom-background", file))))
+  # png stores the dimensions as big-endian integers at offset 16
+  dims <- bubble_dims(expected)
+  size <- readBin(readBin(plot, "raw", 24)[17:24], "integer", 2, endian = "big")
+  stopifnot(identical(size, c(dims$width, dims$height)))
 }
 
 data <- "tests/fixtures/discovery"

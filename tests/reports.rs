@@ -120,3 +120,41 @@ fn network_reports_use_the_original_dimensions_and_tags() {
     infer(&layers, dir, &opts).unwrap();
     dimensions(&dir.join("Plots_Hybridmethod_test.png"), (4950, 3000));
 }
+
+#[test]
+fn image_exports_preserve_the_app_dimensions_and_resolution() {
+    use iomicspass::enrichment::{Analysis, Options, enrich};
+    use iomicspass::report::{plot_cv_image, plot_enrichment};
+    let work = tempfile::tempdir().unwrap();
+    let input = Path::new("tests/fixtures/discovery/expected");
+    let png = work.path().join("plot.png");
+    let jpeg = work.path().join("plot.jpg");
+    let check = |size| {
+        let file = BufReader::new(fs::File::open(&png).unwrap());
+        let reader = png::Decoder::new(file).read_info().unwrap();
+        let info = reader.info();
+        assert_eq!(info.size(), size);
+        let dims = info.pixel_dims.unwrap();
+        assert_eq!((dims.xppu, dims.yppu), (7874, 7874));
+    };
+    let cv = input.join("CVerrors.txt");
+    plot_cv_image(&cv, &png, Some(1.1), Some(2.6)).unwrap();
+    check((1500, 1000));
+    plot_cv_image(&cv, &jpeg, None, None).unwrap();
+    let data = fs::read(&jpeg).unwrap();
+    assert!(data.starts_with(&[0xff, 0xd8, 0xff, 0xe0]));
+    assert_eq!(&data[13..18], &[1, 0, 200, 0, 200]);
+    assert!(data.ends_with(&[0xff, 0xd9]));
+    let cfg = iomicspass::Config::read(&input.with_file_name("input_param")).unwrap();
+    let mut opts = Options {
+        group: "amber".into(),
+        min_genes: 2,
+        ..Default::default()
+    };
+    for (min, width) in [(2, 1878), (100, 2000)] {
+        opts.min_genes = min;
+        let results = enrich(Analysis::Gene, input, &cfg, &opts).unwrap();
+        plot_enrichment(&results, &opts, &png).unwrap();
+        check((width, 1000));
+    }
+}

@@ -11,6 +11,7 @@ use icu_collator::Collator;
 
 use crate::output::{publish, write_file};
 use crate::report::read_cv;
+use crate::stats::round;
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -135,18 +136,4 @@ fn confusion(input: &Path, dir: &Path) -> Result<(usize, f64, f64)> {
     })?;
     let percent = |correct| round(100. * correct as f64 / n as f64, 10.);
     Ok((n, percent(diagonal), percent(matches)))
-}
-
-// r compares the distances to both decimal neighbors before breaking ties
-fn round(value: f64, scale: f64) -> f64 {
-    let x = value.abs();
-    let scaled = x * scale;
-    let down = scaled.floor() / scale;
-    let up = scaled.ceil() / scale;
-    let result = if up - x < x - down || (up - x == x - down && scaled.floor() % 2. == 1.) {
-        up
-    } else {
-        down
-    };
-    result.copysign(value)
 }

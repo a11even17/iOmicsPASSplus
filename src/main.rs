@@ -24,6 +24,12 @@ enum Command {
     PlotCv {
         input: PathBuf,
         output: Option<PathBuf>,
+        /// fitted threshold to mark on a PNG or JPEG
+        #[arg(long)]
+        min_thres: Option<f64>,
+        /// also mark a selected threshold on a PNG or JPEG
+        #[arg(long)]
+        threshold: Option<f64>,
         /// use the shorter labels from the in-memory plot
         #[arg(long)]
         compact: bool,
@@ -215,6 +221,8 @@ fn main() -> Result<()> {
             input,
             output,
             compact,
+            min_thres,
+            threshold,
         } => {
             let input = if input.is_dir() {
                 input.join("CVerrors.txt")
@@ -222,7 +230,21 @@ fn main() -> Result<()> {
                 input
             };
             let output = output.unwrap_or_else(|| input.with_file_name("CVplot_Penalty.pdf"));
-            iomicspass::report::plot_cv(&input, &output, compact)
+            let ext = output
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            if matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+                ensure!(!compact, "--compact applies to PDF reports");
+                iomicspass::report::plot_cv_image(&input, &output, min_thres, threshold)
+            } else {
+                ensure!(
+                    min_thres.is_none() && threshold.is_none(),
+                    "threshold markers require a PNG or JPEG path"
+                );
+                iomicspass::report::plot_cv(&input, &output, compact)
+            }
         }
         Command::Summarize {
             input,

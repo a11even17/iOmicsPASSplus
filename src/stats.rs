@@ -52,6 +52,20 @@ impl<'a> Observations<'a> {
     }
 }
 
+// r compares the distances to both decimal neighbors before breaking ties
+pub fn round(value: f64, scale: f64) -> f64 {
+    let x = value.abs();
+    let scaled = x * scale;
+    let down = scaled.floor() / scale;
+    let up = scaled.ceil() / scale;
+    let result = if up - x < x - down || (up - x == x - down && scaled.floor() % 2. == 1.) {
+        up
+    } else {
+        down
+    };
+    result.copysign(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

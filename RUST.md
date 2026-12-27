@@ -47,7 +47,7 @@ Use tab-separated text with a header and UTF-8 names. Use `NA` or an empty numer
 | `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
 | Saved results in the app | `summarize INPUT OUT` | Filtered edges, top nodes, top edges and confusion counts |
 | Gene and network enrichment in the app | `enrich MODE INPUT OUTPUT` | Direction-specific pathway tests, corrections and cutoffs |
-| `Plot_CrossValidation` | `plot-cv INPUT [PDF]` | Cross-validation plot from a directory or `CVerrors.txt` |
+| `Plot_CrossValidation` | `plot-cv INPUT [FILE]` | Cross-validation plot from a directory or `CVerrors.txt` |
 | `createPrior` | `prior TRAIN OUTPUT` | Fitted class probabilities for training or test samples |
 | `Predict.iOmicsPASS` | `predict PARAMETERS DATA OUTPUT` | Per-sample predictions from the saved edge table |
 | `NetDeconvolute` | `network [OUT]` | Calibration scores or a fitted network, with optional hybrid fusion |
@@ -61,7 +61,7 @@ Use `iomicspass COMMAND --help` for flags. Set `RAYON_NUM_THREADS` to limit para
 - `--log` and `--standardize` each accept one boolean or comma-separated flags in X,Y,Z order. Discovery uses base-2 logs. Filtering uses `--min-obs` and `--min-prop` within each group. `--impute`, `--k` and `--block-size` control the legacy KNN path.
 - `--pathway` enables enrichment. Its columns are feature, pathway ID and annotation. Set `--bg-prop`, `--min-bg-size` and `--min-sig-size` to filter pathways. `--prior` takes an ID column followed by one probability column per class.
 - `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. The default output directory is `iOmicsPASS/Output`.
-- Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version.
+- Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version. Give `plot-cv` a `.png` or `.jpg` path for the 200 dpi image report. On image reports, `--min-thres` marks a fitted value and `--threshold` marks a second selected value.
 - The main tables are `EdgesSelected_minThres.txt`, `AttributesTable.txt`, `SampleClass_Probabilities.txt` and `PredictiveEdges_Parameters.txt`. Enrichment writes up and down tables per class. See the [seeded output fixture](tests/fixtures/discovery/expected) for the complete set.
 
 ### Inspect a saved run
@@ -87,7 +87,7 @@ work=$(mktemp -d)
 - `network` uses all distinct unordered pairs from the supplied networks and tests pathways containing at least three of those pairs. The original `NumGene_inPathway` heading holds an edge count in this mode.
 - Both modes accept `EdgesSelected_minThres.txt` directly. Supply `--pathway`, `--x`, `--y`, `--within` and `--between` as needed to supply or override paths from `--params`. The `discovery` mode reads the saved enrichment files from a directory and retains their original additional columns.
 - Choose `--direction up`, `down` or `both` (default). Each direction is corrected separately using `--correction BH` (default), `bonferroni`, `qvalue` or `none`. The Rust implementation includes the q-value smoother and uses BH if the estimate fails. To match an R installation without the optional qvalue package, select BH.
-- The defaults are `--p-value 0.05 --fdr 0.25`. Set both to 1 for all tested pathways. If no result passes, the app returns up to 15 leading results and the CLI prints a warning. An empty test set produces a single newline.
+- The defaults are `--p-value 0.05 --fdr 0.25`. Set both to 1 for all tested pathways. If no result passes, the app returns up to 15 leading results and the CLI prints a warning. An empty test set produces a single newline. Add `--plot PATH.png` or `--plot PATH.jpg` to draw the first 25 results using the selected correction.
 
 ### Clinical priors and prediction
 
@@ -105,7 +105,7 @@ work=$(mktemp -d)
 
 ## Reproducing the reference results
 
-The primary reference is the R package's current Rcpp path. The CLI writes the original table names, column order and numeric formats. PDF and PNG reports are drawn in Rust and differ in rendering and file bytes. The implementations and licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+The primary reference is the R package's current Rcpp path. The CLI writes the original table names, column order and numeric formats. PDF, PNG and JPEG reports are drawn in Rust and differ in rendering and file bytes. The implementations and licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 The standalone build uses Rust linear algebra. When the covariance is singular, different eigenvalue or SVD implementations can change the last digits of the matrix or calibration scores. For strict comparisons build with `--features reference-lapack` on the same machine as R. The build looks for `libRlapack` under `R_HOME` or `R RHOME` and otherwise links the system LAPACK. That library must remain available at runtime. Math libraries and R locale settings can also change the final digits or factor order across systems.
 

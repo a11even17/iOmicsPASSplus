@@ -14,6 +14,9 @@ pub(crate) struct Enrichment {
     output: PathBuf,
     #[arg(long)]
     group: String,
+    /// save the first 25 results as a PNG or JPEG bubble plot
+    #[arg(long)]
+    plot: Option<PathBuf>,
     /// read the input paths from an existing input_param file
     #[arg(long)]
     params: Option<PathBuf>,
@@ -77,6 +80,13 @@ impl Enrichment {
             min_genes: self.min_genes,
         };
         let result = enrichment::enrich(self.analysis, &self.input, &cfg, &opts)?;
+        if let Some(path) = &self.plot {
+            ensure!(
+                path != &self.output,
+                "choose different paths for the plot and table"
+            );
+            iomicspass::report::plot_enrichment(&result, &opts, path)?;
+        }
         result.write(&self.output)?;
         if result.used_bh {
             eprintln!(

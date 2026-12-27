@@ -15,6 +15,7 @@ flate2 = "1"
 fontdue = { version = "0.9", default-features = false, features = ["std", "simd"] }
 getrandom = "0.4"
 icu_collator = "2"
+jpeg-encoder = "0.7"
 lapack = { version = "0.20", optional = true }
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 pdf-writer = "0.15"

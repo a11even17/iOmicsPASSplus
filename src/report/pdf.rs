@@ -251,11 +251,11 @@ impl Axis {
         }
     }
 
-    fn scale(self, x: f64) -> f32 {
+    pub(super) fn scale(self, x: f64) -> f32 {
         ((x - self.low) / (self.high - self.low)) as f32
     }
 
-    fn ticks(self) -> Vec<(f64, String)> {
+    pub(super) fn ticks(self) -> Vec<(f64, String)> {
         let ideal = (self.high - self.low) / 5.;
         let base = 10f64.powf(ideal.log10().floor());
         let ratio = ideal / base;
