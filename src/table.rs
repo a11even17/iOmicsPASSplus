@@ -13,9 +13,20 @@ pub struct Table {
 
 impl Table {
     pub fn open(path: &Path) -> Result<Self> {
+        let table = Self::delimited(path, b'\t')?;
+        // the app tries tabs first, then falls back to csv even if the upload has no extension
+        if table.header.len() == 1 && table.header[0].contains(',') {
+            return Self::delimited(path, b',');
+        }
+        Ok(table)
+    }
+
+    fn delimited(path: &Path, separator: u8) -> Result<Self> {
         let file =
             File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-        let mut reader = csv::ReaderBuilder::new().delimiter(b'\t').from_reader(file);
+        let mut reader = csv::ReaderBuilder::new()
+            .delimiter(separator)
+            .from_reader(file);
         let header = reader
             .headers()
             .map_err(|err| format_error(path, err))?
@@ -73,7 +84,7 @@ fn format_error(path: &Path, err: csv::Error) -> anyhow::Error {
         csv::ErrorKind::UnequalLengths {
             expected_len, len, ..
         } => format!("{loc}: expected {expected_len} columns, found {len}"),
-        _ => format!("{loc}: failed to read tsv record"),
+        _ => format!("{loc}: failed to read table record"),
     };
     anyhow::Error::new(err).context(msg)
 }
@@ -157,6 +168,23 @@ gene-b \t1.5\tNA\t\"a\tb\"\t\r\n\
                 record(&[" gene a", "", "-Inf", "+Inf", "Inf"]),
             ]
         );
+    }
+
+    #[test]
+    fn detects_csv_uploads_and_preserves_commas_in_tsv_headers() {
+        let file = write_temp(b"\xef\xbb\xbf\"id\",\"s,1\",\"s2\"\r\n\"x,1\",3,5\r\n");
+        let mut table = Table::open(file.path()).unwrap();
+        assert_eq!(table.header, vec!["id", "s,1", "s2"]);
+        let mut row = csv::StringRecord::new();
+        for _ in 0..2 {
+            assert!(table.read(&mut row).unwrap());
+            assert_eq!(row, vec!["x,1", "3", "5"]);
+            assert!(!table.read(&mut row).unwrap());
+            table.rewind().unwrap();
+        }
+        let file = write_temp(b"feature\ts,1\ts,2\nx\t1\t2\n");
+        let table = Table::open(file.path()).unwrap();
+        assert_eq!(table.header, vec!["feature", "s,1", "s,2"]);
     }
 
     #[test]

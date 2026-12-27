@@ -6,12 +6,12 @@ use std::process::Command;
 
 use tempfile::tempdir;
 
-fn example(doc: &str, dir: &Path) {
+fn example(doc: &str, number: usize, dir: &Path) {
     let fence = "```";
     let script = doc
-        .split_once(&format!("{fence}sh\n"))
+        .split(&format!("{fence}sh\n"))
+        .nth(number)
         .unwrap()
-        .1
         .split_once(fence)
         .unwrap()
         .0;
@@ -37,7 +37,7 @@ fn example(doc: &str, dir: &Path) {
 #[test]
 fn readme_runs_the_seeded_discovery_example() {
     let dir = tempdir().unwrap();
-    example(include_str!("../README.md"), dir.path());
+    example(include_str!("../README.md"), 1, dir.path());
     assert!(dir.path().join("CVplot_Penalty.pdf").is_file());
     assert_eq!(
         fs::read_to_string(dir.path().join("PredictiveEdges_Parameters.txt")).unwrap(),
@@ -50,7 +50,7 @@ fn guide_fits_a_network_and_reloads_the_saved_model() {
     let work = tempdir().unwrap();
     let dir = work.path().join("model with spaces");
     fs::create_dir(&dir).unwrap();
-    example(include_str!("../RUST.md"), &dir);
+    example(include_str!("../RUST.md"), 1, &dir);
     for name in [
         "calibration/CalibrationScores_glasso.csv",
         "priors.tsv",
@@ -67,5 +67,24 @@ fn guide_fits_a_network_and_reloads_the_saved_model() {
     }
     for name in ["cv.pdf", "results/CVplot_Penalty.pdf"] {
         assert!(fs::read(dir.join(name)).unwrap().starts_with(b"%PDF-"));
+    }
+}
+
+#[test]
+fn guide_runs_all_three_pathway_tests() {
+    let work = tempdir().unwrap();
+    example(include_str!("../RUST.md"), 2, work.path());
+    for (file, count, column) in [
+        ("genes.tsv", 8, "Enriched_Genesize"),
+        ("edges.tsv", 6, "Enriched_Edgesize"),
+        ("adjusted.tsv", 6, "NumEdgesformed_inbg"),
+    ] {
+        let table = fs::read_to_string(work.path().join(file)).unwrap();
+        let mut rows = table.lines();
+        assert!(
+            rows.next().unwrap().split('\t').any(|s| s == column),
+            "{file}"
+        );
+        assert_eq!(rows.count(), count, "{file}");
     }
 }

@@ -13,7 +13,6 @@ const INPUT: &str = "tests/fixtures/discovery/input_param";
 #[test]
 fn all_tables_match_the_seeded_rcpp_run() {
     let dir = tempdir().unwrap();
-    let expected = Path::new(INPUT).parent().unwrap().join("expected");
     let status = Command::new(env!("CARGO_BIN_EXE_iomicspass"))
         .arg(INPUT)
         .arg(dir.path())
@@ -21,13 +20,58 @@ fn all_tables_match_the_seeded_rcpp_run() {
         .status()
         .unwrap();
     assert!(status.success());
+    check_tables(dir.path());
+}
+
+#[test]
+fn csv_uploads_match_the_tab_separated_inputs() {
+    let dir = tempdir().unwrap();
+    let mut config = Config::read(Path::new(INPUT)).unwrap();
+    for file in [
+        &mut config.x,
+        &mut config.phenotype,
+        config.within.as_mut().unwrap(),
+        config.pathway.as_mut().unwrap(),
+        config.prior.as_mut().unwrap(),
+    ] {
+        let csv = dir.path().join(file.file_stem().unwrap());
+        let mut source = csv::ReaderBuilder::new()
+            .delimiter(b'\t')
+            .has_headers(false)
+            .from_path(&*file)
+            .unwrap();
+        let mut writer = csv::WriterBuilder::new()
+            .quote_style(csv::QuoteStyle::Always)
+            .from_path(&csv)
+            .unwrap();
+        for row in source.records() {
+            writer.write_record(&row.unwrap()).unwrap();
+        }
+        writer.flush().unwrap();
+        *file = csv;
+    }
+    let output = dir.path().join("results");
+    discovery::run(
+        &config,
+        &output,
+        RunOptions {
+            seed: Some(42),
+            dump_imputed: false,
+        },
+    )
+    .unwrap();
+    check_tables(&output);
+}
+
+fn check_tables(dir: &Path) {
+    let expected = Path::new(INPUT).parent().unwrap().join("expected");
     assert_eq!(
-        fs::read_dir(dir.path()).unwrap().count(),
+        fs::read_dir(dir).unwrap().count(),
         fs::read_dir(&expected).unwrap().count()
     );
     for file in fs::read_dir(expected).unwrap() {
         let file = file.unwrap();
-        let actual = dir.path().join(file.file_name());
+        let actual = dir.join(file.file_name());
         assert_eq!(
             fs::read_to_string(&actual).unwrap(),
             fs::read_to_string(file.path()).unwrap(),
