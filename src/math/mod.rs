@@ -2,7 +2,7 @@
 #[allow(clippy::approx_constant)]
 mod tables;
 
-use std::f64::consts::LOG2_E;
+use std::f64::consts::{LN_2, LOG2_E};
 
 pub(crate) trait Fma {
     fn fma(self, factor: f64, addend: f64) -> f64;
@@ -99,6 +99,39 @@ impl Bin {
         (hi, self.m.fma(reciprocal, -product) + (z - hi))
     }
 
+    // keep both parts of log2(x) until the count has been applied, the rounded log loses too much on small tails
+    fn log_for_power(&self) -> (f64, f64) {
+        let (inv, center, low) = tables::POW_LOG[self.i];
+        let product = self.m * inv;
+        let z = product - 1.;
+        let residual = self.m.fma(inv, -product);
+        let z2 = z * z;
+        let poly = [
+            0.20610422759182717,
+            -0.24044917394549947,
+            0.28853900813029126,
+            -0.3606737602222378,
+        ]
+        .into_iter()
+        .fold(-0.1803191988725072_f64, |a, b| a.fma(z, b));
+        let tail = z2 * z2 * poly;
+
+        // the first three terms need the rounding errors from each multiply and add
+        let (mut main, mut error) = (0.48089834696298794_f64, 5.047426419465401e-18_f64);
+        for (a, b) in [
+            (-0.5 * LOG2_E, -1.0182433171565255e-17),
+            (LOG2_E, 2.0355203337837736e-17),
+            (0., 0.),
+        ] {
+            let sum = main.fma(z, a);
+            error = main.fma(z, -(sum - a)) + main.fma(residual, error.fma(z, b));
+            main = sum;
+        }
+        let k = self.exponent as f64;
+        let head = f64::from_bits((k + center + main + tail).to_bits() & !1);
+        (head, low + (k - head + center + main + tail) + error)
+    }
+
     fn natural(&self, error: f64) -> f64 {
         let (inv, hi, lo) = tables::LN[self.i];
         let z = self.m.fma(inv, -1.);
@@ -168,6 +201,41 @@ pub(crate) fn log2(x: f64) -> f64 {
     sum + (low + delta + tail)
 }
 
+// only nonnegative integer counts and probabilities between zero and one reach this path
+pub(crate) fn probability_power(x: f64, n: f64) -> f64 {
+    debug_assert!((0.0..=1.0).contains(&x) && n >= 0. && n.fract() == 0.);
+    if n == 0. || x == 1. {
+        return 1.;
+    }
+    if x == 0. {
+        return 0.;
+    }
+    let (head, rest) = Bin::new(x).log_for_power();
+    let scale = n * 128.;
+    let scaled = head * scale;
+    if scaled < -1075. * 128. {
+        return 0.;
+    }
+
+    // pow uses the nearest table value while exp always rounds the base down
+    let carry = scale.fma(rest, scale.fma(head, -scaled));
+    let bin = scaled.floor();
+    let fraction = scaled - bin;
+    let (base, offset) = tables::POW_EXP[(bin as i64 & 127) as usize];
+    let arg = (carry - offset) + fraction;
+    let c = 3.889343398302362e-14_f64
+        .fma(fraction, 3.5830246306243085e-11)
+        .fma(fraction, 2.64664214717475e-8);
+    let h = arg * c.fma(arg, 1.4662262387636996e-5).fma(arg, LN_2 / 128.);
+    let y = base.fma(h, base);
+    let exponent = bin as i64 >> 7;
+    if exponent >= -1022 {
+        return f64::from_bits(y.to_bits().wrapping_add_signed(exponent << 52));
+    }
+    // keep the intermediate normal and let the last multiply round the subnormal
+    f64::from_bits(y.to_bits().wrapping_add_signed((exponent + 53) << 52)) / (1_u64 << 53) as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +262,9 @@ mod tests {
 
     #[test]
     fn exponent_limits_and_values_next_to_one() {
+        assert_eq!(probability_power(0., 0.), 1.);
+        assert_eq!(probability_power(0.5, 1074.), f64::from_bits(1));
+        assert_eq!(probability_power(0.5, 1075.), 0.);
         assert_eq!(exp(0.), 1.);
         assert_eq!(exp(710.), f64::INFINITY);
         assert_eq!(exp(-745.), f64::from_bits(1));

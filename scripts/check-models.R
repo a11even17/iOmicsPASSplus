@@ -88,9 +88,11 @@ run("python3",c("scripts/compare-output.py",ref,rust))
 
 if (stress) {
   source("scripts/model-cases.R")
-  for (i in seq_len(200)) {
-    prior_case(i)
-    predict_case(i)
+  for (precise in c(FALSE, TRUE)) {
+    for (i in seq_len(200)) {
+      prior_case(i, precise)
+      predict_case(i, precise)
+    }
   }
   run("python3",c("scripts/compare-output.py",ref,rust))
 }

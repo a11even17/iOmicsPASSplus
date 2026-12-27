@@ -1,5 +1,11 @@
 # called by check-models.R --stress, both implementations read the same serialized inputs
-prior_case <- function(i) {
+# write.table stops at 15 significant digits, keep a second copy of each case with the full double
+write_input <- function(x, path, precise) {
+  if (precise) x[] <- lapply(x, function(v) if (is.numeric(v)) sprintf("%.17g", v) else v)
+  write(x, path)
+}
+
+prior_case <- function(i, precise = FALSE) {
   set.seed(42 + i)
   k <- c(2, 2, 3, 4, 5)[1 + i %% 5]
   n <- sample(30:100, 1)
@@ -15,17 +21,17 @@ prior_case <- function(i) {
   test <- d[1:15, sample(which(names(d) != "Group" & names(d) != "ID"))]
   train <- file.path(work, "clinical")
   path <- file.path(work, "held")
-  write(d, train)
-  write(data.frame(ID = paste0("t", 1:15), test), path)
+  write_input(d, train, precise)
+  write_input(data.frame(ID = paste0("t", 1:15), test), path, precise)
   held <- i %% 2 == 1
-  tag <- paste0("stress", i)
+  tag <- paste0(if (precise) "precise" else "stress", i)
   invisible(capture.output(createPrior(clinical(train), "Group", "cat", testFile = clinical(path),
                                        predict = held, outputDir = paste0(ref, "/"), tag = tag)))
   name <- paste0(if (held) "PriorProb_testData" else "PriorProb_", tag, ".txt")
   run(exe, c("prior", train, file.path(rust, name), "--categorical", "cat", if (held) c("--test", path)))
 }
 
-predict_case <- function(i) {
+predict_case <- function(i, precise = FALSE) {
   set.seed(1802 + i)
   n <- sample(3:40, 1)
   p <- sample(15:90, 1)
@@ -48,9 +54,9 @@ predict_case <- function(i) {
   prior <- file.path(work, "prior")
   params <- file.path(work, "model.tsv")
   data <- file.path(work, "measurements")
-  write(data.frame(ID = sample(ids), priors/rowSums(priors)), prior)
-  write(model, params)
-  write(m, data)
+  write_input(data.frame(ID = sample(ids), priors/rowSums(priors)), prior, precise)
+  write_input(model, params, precise)
+  write_input(m, data, precise)
   log <- i %% 3 == 0
   standardize <- i %% 5 != 0
   clinical <- i %% 2 == 0
@@ -58,7 +64,7 @@ predict_case <- function(i) {
   if (log) d[,-1] <- log2(d[,-1])
   invisible(capture.output(result <- Predict.iOmicsPASS(read(params), d, standardize = standardize,
                                                         usePrior = clinical, prior = read(prior), prop = .5)))
-  name <- paste0("predictions-", i, ".tsv")
+  name <- paste0(if (precise) "precise-predictions-" else "predictions-", i, ".tsv")
   write(result, file.path(ref, name))
   run(exe, c("predict", params, data, file.path(rust, name), "--prop", ".5",
              if (clinical) c("--prior", prior), if (log) "--log2", if (!standardize) "--no-standardize"))

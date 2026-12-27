@@ -1,5 +1,5 @@
 # called by check-network.R --stress, keep each draw reproducible on its own
-network_case <- function(i) {
+network_case <- function(i, precise = FALSE) {
   set.seed(42000 + i)
   flags <- as.logical(intToBits(i))
   n <- sample(20:60, 1)
@@ -16,6 +16,7 @@ network_case <- function(i) {
   if (flags[2]) values[sample(length(values), floor(.035 * length(values)))] <- NA
   detect <- i %% 13 == 0
   if (detect) values[1:2, 1] <- if (logdata) 1e20 else 100
+  if (precise) values[] <- sprintf("%.17g", values)
   inputs <- lapply(seq_len(layers), function(j) values[layer == j, sample(n), drop = FALSE])
   names(inputs) <- c("Protein", "RNA", "Other")[seq_len(layers)]
   lambda <- if (flags[3]) NULL else sample(c(.05, .17, .22), 1)
@@ -23,6 +24,7 @@ network_case <- function(i) {
   wide_gaps <- p > n && flags[2] && flags[4]
   grid <- if (is.null(lambda) && (flags[5] || wide_gaps)) c(.7, .5, .41, .3, .28, .15)
   criterion <- c("AIC", "BIC", "eBIC", "CV")[1 + i %% 4]
-  check(paste0("generated-", i), inputs, lambda = lambda, grid = grid, correlation = flags[4],
+  tag <- paste0(if (precise) "precise-" else "generated-", i)
+  check(tag, inputs, lambda = lambda, grid = grid, correlation = flags[4],
         standard = !flags[6], logdata = logdata, detect = detect, criterion = criterion)
 }

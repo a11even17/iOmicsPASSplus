@@ -120,5 +120,7 @@ if (large) {
 
 if (stress) {
   source("scripts/network-cases.R")
-  for (i in seq_len(96)) network_case(i)
+  for (precise in c(FALSE, TRUE)) {
+    for (i in seq_len(96)) network_case(i, precise)
+  }
 }

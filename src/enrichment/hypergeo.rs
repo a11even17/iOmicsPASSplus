@@ -1,4 +1,4 @@
-use crate::math::{self, Fma};
+use crate::math::{self, Fma, probability_power};
 
 // r's phyper(k - 1, K, N - K, n, lower.tail = FALSE), discovery uses boost instead
 pub(super) fn upper(total: usize, members: usize, draws: usize, hits: usize) -> f64 {
@@ -42,10 +42,18 @@ pub(super) fn upper(total: usize, members: usize, draws: usize, hits: usize) -> 
 
 fn binomial(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x == 0. {
-        return if p > q { q.powf(n) } else { pow1p(-p, n) };
+        return if p > q {
+            probability_power(q, n)
+        } else {
+            pow1p(-p, n)
+        };
     }
     if x == n {
-        return if p > q { pow1p(-q, n) } else { p.powf(n) };
+        return if p > q {
+            pow1p(-q, n)
+        } else {
+            probability_power(p, n)
+        };
     }
     let log_mass =
         stirling(n) - stirling(x) - stirling(n - x) - deviance(x, n * p) - deviance(n - x, n * q);
@@ -60,7 +68,7 @@ fn pow1p(x: f64, n: f64) -> f64 {
         2 => x.fma(x + 2., 1.),
         3 => x.fma(x.fma(x + 3., 3.), 1.),
         4 => x.fma(x.fma(x.fma(x + 4., 6.), 4.), 1.),
-        _ if (1. + x) - 1. == x => (1. + x).powf(n),
+        _ if (1. + x) - 1. == x => probability_power(1. + x, n),
         _ => math::exp(n * math::ln_1p(x)),
     }
 }
@@ -140,6 +148,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn boundary_masses_match_r_on_both_sides_of_the_mean() {
+        assert_eq!(upper(64, 9, 3, 1), 0.3703197004608295);
+        assert_eq!(upper(128, 61, 96, 61), 9.076677406433294e-12);
+        assert_eq!(upper(160, 10, 14, 10), 4.401840284003195e-13);
+        assert_eq!(upper(8192, 5978, 1897, 1897), 8.436981130850255e-304);
+    }
+
+    #[test]
     fn inclusive_upper_tail() {
         assert_eq!(upper(10, 5, 6, 1), 1.);
         assert_eq!(upper(10, 5, 6, 6), 0.);
@@ -147,13 +163,12 @@ mod tests {
         assert!(upper(10, 5, 11, 0).is_nan());
         for (total, members, draws, hits, expected) in [
             (94, 14, 15, 1, 0.928606381831277),
-            (640, 29, 25, 5, 0.003768314466805264),
+            (640, 29, 25, 5, 0.0037683144668052638),
             (46_000, 200, 50, 10, 1.698869876303018e-14),
             (1387, 680, 706, 336, 0.8732625131007326),
             (14, 12, 6, 6, 0.30769230769230754),
         ] {
-            let actual = upper(total, members, draws, hits);
-            assert!((actual - expected).abs() <= expected * 2e-14);
+            assert_eq!(upper(total, members, draws, hits), expected);
         }
     }
 }
