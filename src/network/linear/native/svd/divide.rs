@@ -69,8 +69,7 @@ fn divide(d: &mut [f64], e: &mut [f64], levels: usize) -> Result<Block> {
     v.view_mut((0, 0), left.v.shape()).copy_from(&left.v);
     v.view_mut((mid + 1, mid + 1), right.v.shape())
         .copy_from(&right.v);
-    let order = merge_order(d, left.order, right.order.into_iter().map(|i| mid + 1 + i));
-    merge(d, v, order, alpha, beta)
+    merge(d, v, left.order, right.order, alpha, beta)
 }
 
 fn merge_order(
@@ -112,7 +111,8 @@ struct Pole {
 fn merge(
     d: &mut [f64],
     mut basis: Dense,
-    order: Vec<usize>,
+    left: Vec<usize>,
+    right: Vec<usize>,
     alpha: f64,
     beta: f64,
 ) -> Result<Block> {
@@ -124,6 +124,8 @@ fn merge(
     for v in d.iter_mut() {
         *v *= 1. / norm;
     }
+    // rescaling can create a tie, so merge the two sorted halves afterwards
+    let order = merge_order(d, left, right.into_iter().map(|i| mid + 1 + i));
     let tol = 8. * EPS * d[order[n - 2]].abs().max(alpha.abs()).max(beta.abs());
     let mut active = Vec::with_capacity(n);
     let mut deflated = Vec::new();

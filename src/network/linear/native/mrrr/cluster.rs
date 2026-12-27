@@ -116,10 +116,9 @@ impl Transform<'_> {
         }
         let mut child = self.choose(roots, range.clone(), gap)?;
         for i in range {
-            let mut extra = 3. * EPS * roots.shifted[i].abs();
+            let old = roots.shifted[i];
             roots.shifted[i] -= child.shift;
-            extra += 4. * EPS * roots.shifted[i].abs();
-            roots.error[i] += extra;
+            roots.error[i] += (3. * EPS).mul_add(old.abs(), 4. * EPS * roots.shifted[i].abs());
         }
         child.shift += self.factors.shift;
         Ok(child)

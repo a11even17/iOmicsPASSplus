@@ -229,6 +229,20 @@ mod tests {
     }
 
     #[test]
+    fn scaling_can_change_the_order_of_tied_vectors() {
+        let a = Dense::from_fn(29, 29, |i, j| if i.abs_diff(j) == 1 { 1. } else { 0. });
+        let (_, v) = svd(&a).unwrap();
+        assert_eq!(v[(0, 14)], 0.);
+        assert_eq!(v[(1, 14)], 0.3631480506839973);
+
+        let a = Dense::from_fn(13, 13, |i, j| if i == j { 1e204 } else { 0.25e204 });
+        let (w, v) = eigen(&a).unwrap();
+        assert_eq!(w[0], 4.000000000000002e204);
+        assert_eq!(v[(12, 1)], 0.19585727096863983);
+        assert_eq!(v[(12, 11)], -0.3439883333546755);
+    }
+
+    #[test]
     fn chol_can_succeed_with_a_negative_minimum() {
         // this is why we can't use a successful chol as a shortcut before eigen
         let a = gram(5);

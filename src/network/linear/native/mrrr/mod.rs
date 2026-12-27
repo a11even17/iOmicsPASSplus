@@ -226,6 +226,19 @@ pub(super) fn eigen(d: &[f64], e: &[f64]) -> Result<(Vec<f64>, Dense)> {
     if n == 2 {
         return Ok(pair(d[0], e[0], d[1]));
     }
+    // dstemr has its own scaling pass since the reduction can change the largest entry
+    let norm = d.iter().chain(e).map(|v| v.abs()).fold(0., f64::max);
+    let scale = super::tridiagonal::scaling(norm);
+    if scale == 1. {
+        return solve(d, e, scale);
+    }
+    let diag: Vec<_> = d.iter().map(|v| v * scale).collect();
+    let off: Vec<_> = e.iter().map(|v| v * scale).collect();
+    solve(&diag, &off, scale)
+}
+
+fn solve(d: &[f64], e: &[f64], scale: f64) -> Result<(Vec<f64>, Dense)> {
+    let n = d.len();
     let problem = Problem::new(d, e);
     let mut vectors = Dense::zeros(n, n);
     let mut values = Vec::with_capacity(n);
@@ -241,6 +254,11 @@ pub(super) fn eigen(d: &[f64], e: &[f64]) -> Result<(Vec<f64>, Dense)> {
             values.extend(problem.block(start, end, &mut vectors)?);
         }
         start = end;
+    }
+    if scale != 1. {
+        for x in &mut values {
+            *x *= 1. / scale;
+        }
     }
     // keep the same tie order as dstemr for roots from different blocks
     for i in 0..n {

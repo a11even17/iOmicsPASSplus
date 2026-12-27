@@ -15,18 +15,21 @@ pub(super) struct Tridiagonal {
 // dsyevr reserves five columns of its 33n workspace before calling dsytrd
 const PANEL: usize = 28;
 
-pub(super) fn reduce(mut a: Dense) -> Tridiagonal {
-    let n = a.nrows();
+pub(super) fn scaling(max: f64) -> f64 {
     let small = (f64::MIN_POSITIVE / f64::EPSILON).sqrt();
     let large = 1. / f64::MIN_POSITIVE.sqrt().sqrt();
-    let max = a.amax();
-    let scale = if max > 0. && max < small {
+    if max > 0. && max < small {
         small / max
     } else if max > large {
         large / max
     } else {
         1.
-    };
+    }
+}
+
+pub(super) fn reduce(mut a: Dense) -> Tridiagonal {
+    let n = a.nrows();
+    let scale = scaling(a.amax());
     if scale != 1. {
         a *= scale;
     }
