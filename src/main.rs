@@ -1,3 +1,6 @@
+mod cli {
+    pub(super) mod network;
+}
 use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
@@ -16,21 +19,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Discover signatures from an input_param file
+    /// calibrate or infer a graphical lasso network
+    Network(Box<cli::network::Network>),
+    /// discover signatures from an input_param file
     Run {
         params: PathBuf,
         #[arg(default_value = "iOmicsPASS/Output")]
         output: PathBuf,
-        /// Reproduce the stratified cross-validation shuffle
+        /// reproduce the stratified cross-validation shuffle
         #[arg(long)]
         seed: Option<u32>,
-        /// Also write the standalone program's imputedData tables
+        /// also write the standalone program's imputedData tables
         #[arg(long)]
         dump_imputed: bool,
     },
-    /// Write an input_param file with the createInputParam defaults
+    /// write an input_param file with the createInputParam defaults
     Params(Box<Params>),
-    /// Create class priors from clinical variables
+    /// create class priors from clinical variables
     Prior {
         train: PathBuf,
         output: PathBuf,
@@ -41,7 +46,7 @@ enum Command {
         #[arg(long)]
         test: Option<PathBuf>,
     },
-    /// Score external samples using PredictiveEdges_Parameters.txt
+    /// score external samples using PredictiveEdges_Parameters.txt
     Predict {
         parameters: PathBuf,
         data: PathBuf,
@@ -52,7 +57,7 @@ enum Command {
         prop: f64,
         #[arg(long)]
         no_standardize: bool,
-        /// Apply log2 to the raw test measurements before standardization
+        /// apply log2 to the raw test measurements before standardization
         #[arg(long)]
         log2: bool,
     },
@@ -75,12 +80,12 @@ struct Params {
     z: Option<PathBuf>,
     #[arg(long)]
     normalize_by: Option<char>,
-    /// Enable enrichment with a gene, pathway and annotation table
+    /// enable enrichment with a gene, pathway and annotation table
     #[arg(long)]
     pathway: Option<PathBuf>,
     #[arg(long)]
     prior: Option<PathBuf>,
-    /// One boolean for all inputs or comma-separated flags for X,Y,Z
+    /// one boolean for all inputs or comma-separated flags for X,Y,Z
     #[arg(long, default_value = "false", value_delimiter = ',')]
     log: Vec<bool>,
     #[arg(long, default_value = "true", value_delimiter = ',')]
@@ -158,12 +163,16 @@ fn main() -> Result<()> {
     let mut args: Vec<_> = std::env::args_os().collect();
     if let Some(name) = args.get(1).and_then(|s| s.to_str())
         && !name.starts_with('-')
-        && !matches!(name, "run" | "params" | "predict" | "prior" | "help")
+        && !matches!(
+            name,
+            "run" | "params" | "predict" | "prior" | "network" | "help"
+        )
         && std::path::Path::new(name).is_file()
     {
         args.insert(1, "run".into());
     }
     match Cli::parse_from(args).command {
+        Command::Network(args) => args.run(),
         Command::Params(params) => params.write(),
         Command::Prior {
             train,

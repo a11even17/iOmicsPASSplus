@@ -1,0 +1,12 @@
+nodeA	nodeB	dir	partialcor	DatatypeA	DatatypeB	EdgeType
+ACO1	A2M	-1	-0.189052685061964	Protein	Protein	Within
+ACP5	A2M	-1	-0.00429449005491811	Protein	Protein	Within
+ACTN2	A2M	1	0.488512299943252	Protein	Protein	Within
+miR-451a	A2M	-1	-0.0202442726321768	miRNA	Protein	Between
+ACP5	ACO1	1	0.0634491964060708	Protein	Protein	Within
+miR-142-5p	ACO1	-1	-0.112993920171228	miRNA	Protein	Between
+miR-451a	ACTN2	-1	-0.0436874042448056	miRNA	Protein	Between
+miR-142-5p	ACTN2	1	0.0931056716213798	miRNA	Protein	Between
+miR-1973	miR-451a	-1	-0.175855505353302	miRNA	miRNA	Within
+miR-142-5p	miR-451a	-1	-0.24935569922869	miRNA	miRNA	Within
+miR-142-5p	miR-1973	1	0.473207575704829	miRNA	miRNA	Within

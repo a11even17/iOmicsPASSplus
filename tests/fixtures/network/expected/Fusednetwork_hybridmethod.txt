@@ -1,0 +1,5 @@
+nodeA	nodeB	dir	DatatypeA	DatatypeB	EdgeType
+ACO1	A2M	-1	Protein	Protein	Within
+miR-451a	A2M	-1	miRNA	Protein	Between
+ACTN2	ACP5	1	Protein	Protein	Within
+miR-142-5p	ACTN2	1	miRNA	Protein	Between

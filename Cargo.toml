@@ -2,7 +2,7 @@
 name = "iomicspass"
 version = "0.1.0"
 edition = "2024"
-license = "GPL-2.0-or-later"
+license = "GPL-2.0-only"
 publish = false
 
 [dependencies]
@@ -11,6 +11,7 @@ arrayvec = "0.7"
 clap = { version = "4", features = ["derive"] }
 csv = "1"
 getrandom = "0.4"
+nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 rand_mt = "6"
 rayon = "1"
 
