@@ -1,3 +1,7 @@
+mod identifiers;
+
+pub(crate) use identifiers::Identifier;
+
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -9,6 +13,7 @@ pub struct Table {
     path: PathBuf,
     reader: csv::Reader<File>,
     data_start: csv::Position,
+    identifiers: Option<identifiers::Columns>,
 }
 
 impl Table {
@@ -38,6 +43,7 @@ impl Table {
             header,
             path: path.to_path_buf(),
             data_start: reader.position().clone(),
+            identifiers: None,
             reader,
         })
     }
@@ -56,9 +62,14 @@ impl Table {
     }
 
     pub fn read(&mut self, row: &mut csv::StringRecord) -> Result<bool> {
-        self.reader
+        let read = self
+            .reader
             .read_record(row)
-            .map_err(|err| format_error(&self.path, err))
+            .map_err(|err| format_error(&self.path, err))?;
+        if read && let Some(ids) = &mut self.identifiers {
+            ids.convert(row);
+        }
+        Ok(read)
     }
 }
 

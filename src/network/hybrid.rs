@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub(super) fn read_prior(path: &Path, data: &Data) -> Result<Dense> {
-    let mut table = Table::open(path)?;
+    let mut table = Table::input(path, 2)?;
     ensure!(
         table.header.len() >= 5,
         "expected two nodes, a sign and two data types in {}",

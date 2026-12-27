@@ -82,6 +82,35 @@ writeLines(sub("^G\t", "B\t", readLines("tests/fixtures/discovery/x.tsv")), z)
 save_case("partial-z", c(sub("^(CROSS_VALIDATION|KNN_IMPUTE) = true","\\1 = false",params),
     paste("DATA_Z =",z),"ANALYZE_Z = true","LOG_TRANSFORM_Z = true","NORMALIZE_ZBY = X"))
 
+# numeric ids lose padding in the data rows, while the measurement headers stay literal
+numeric_ids <- function() {
+  read <- function(name) read.delim(file.path("tests/fixtures/discovery", name), check.names = FALSE)
+  write <- function(x, name) write.table(x, file.path(work, name), sep = "\t", quote = FALSE, row.names = FALSE)
+  x <- read("x.tsv")
+  groups <- read("groups.tsv")
+  net <- read("network.tsv")
+  pathways <- read("pathways.tsv")
+  prior <- read("prior.tsv")
+  samples <- function(ids) sprintf("%04d", match(ids, groups[[1]]))
+  features <- function(ids) sprintf("%06d", match(ids, x[[1]]))
+  colnames(x)[-1] <- as.character(match(colnames(x)[-1], groups[[1]]))
+  prior[[1]] <- samples(prior[[1]])
+  groups[[1]] <- samples(groups[[1]])
+  groups[[2]] <- sprintf("%02d", match(groups[[2]], names(prior)[-1]))
+  colnames(prior)[-1] <- as.character(seq_len(ncol(prior) - 1))
+  net[[1]] <- features(net[[1]])
+  net[[2]] <- features(net[[2]])
+  pathways[[1]] <- features(pathways[[1]])
+  x[[1]] <- features(x[[1]])
+  write(x, "x.tsv")
+  write(groups, "groups.tsv")
+  write(net, "network.tsv")
+  write(pathways, "pathways.tsv")
+  write(prior, "prior.tsv")
+  save_case("ids", sub(file.path(root, "tests/fixtures/discovery/"), "", params, fixed = TRUE))
+}
+numeric_ids()
+
 compare <- function(tag) {
   setwd(work)
   on.exit(setwd(root))
@@ -97,7 +126,7 @@ compare <- function(tag) {
   }
   cat(sprintf("%s median over %d, Rcpp %.4f s, Rust %.4f s\n", tag,repeats,median(timings[,1]),median(timings[,2])))
 }
-for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z","numeric")) compare(tag)
+for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z","numeric","ids")) compare(tag)
 
 if (legacy) source("scripts/legacy-cases.R")
 

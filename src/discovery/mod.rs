@@ -10,9 +10,19 @@ use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
 
-use crate::Config;
+use crate::{Config, table::Table};
 use data::{Assay, Feature, Samples};
 use graph::Graph;
+
+impl Config {
+    fn input_table(&self, path: &Path, labels: usize) -> Result<Table> {
+        if self.legacy {
+            Table::open(path)
+        } else {
+            Table::input(path, labels)
+        }
+    }
+}
 
 struct Prepared {
     samples: Samples,
@@ -23,7 +33,7 @@ struct Prepared {
 
 fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared> {
     cfg.validate()?;
-    let mut samples = Samples::read(&cfg.phenotype)?;
+    let mut samples = Samples::read(cfg)?;
     let mut rows = Vec::new();
     let mut assays = vec![Assay::read(&cfg.x, 0, cfg, &samples, &mut rows)?];
     if cfg.analyze_y {
@@ -56,8 +66,7 @@ fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared> {
     }
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let graph = Graph::read(cfg, &mut assays, &rows, dir)?;
-    let prior = cfg.prior.as_deref().filter(|_| cfg.use_prior);
-    samples.align(&assays, prior)?;
+    samples.align(&assays, cfg)?;
     for assay in assays.iter().rev() {
         if cfg.impute {
             impute::run(assay, &mut rows, &samples, cfg, dump_imputed.then_some(dir))?;

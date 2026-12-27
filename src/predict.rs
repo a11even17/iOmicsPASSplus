@@ -66,7 +66,7 @@ impl Predictions {
 }
 
 fn priors(path: &Path, groups: &[String]) -> Result<HashMap<String, Vec<f64>>> {
-    let mut table = Table::open(path)?;
+    let mut table = Table::input(path, 1)?;
     let cols = groups
         .iter()
         .map(|name| {
@@ -100,7 +100,7 @@ fn measurements(
     opts: &PredictOptions,
     required: Option<&HashSet<String>>,
 ) -> Result<Measurements> {
-    let mut table = Table::open(path)?;
+    let mut table = Table::input(path, 1)?;
     let samples = sample_ids(&table, path)?;
     let mut values = HashMap::new();
     let mut duplicates = HashSet::new();
@@ -168,7 +168,7 @@ pub fn predict(parameters: &Path, data: &Path, opts: &PredictOptions) -> Result<
         (0.0..=1.).contains(&opts.prop),
         "prop must be between zero and one"
     );
-    let mut params = Table::open(parameters)?;
+    let mut params = Table::input(parameters, 2)?;
     ensure!(
         params.header.len() >= 8
             && params.header.iter().take(6).eq([

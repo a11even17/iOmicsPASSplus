@@ -9,7 +9,7 @@ use super::data::{Assay, Feature};
 use crate::Config;
 use crate::output::write_file;
 use crate::stats::Observations;
-use crate::table::{Table, number};
+use crate::table::number;
 
 pub struct Edge {
     pub a: usize,
@@ -65,6 +65,7 @@ pub struct Graph {
 }
 
 fn read_edges(
+    cfg: &Config,
     path: &Path,
     x: &Assay,
     other: &Assay,
@@ -73,7 +74,7 @@ fn read_edges(
     edges: &mut HashMap<(usize, usize), i8>,
 ) -> Result<()> {
     let between = other.kind == 'Y';
-    let mut table = Table::open(path)?;
+    let mut table = cfg.input_table(path, 2)?;
     ensure!(
         table.header.len() >= 3,
         "{} requires two nodes and a direction",
@@ -149,11 +150,20 @@ impl Graph {
             }
         }
         if let Some(path) = &cfg.within {
-            read_edges(path, &assays[0], &assays[0], &observations, None, &mut all)?;
+            read_edges(
+                cfg,
+                path,
+                &assays[0],
+                &assays[0],
+                &observations,
+                None,
+                &mut all,
+            )?;
         }
         if cfg.analyze_y {
             let allowed = targets.iter().copied().collect();
             read_edges(
+                cfg,
                 cfg.between.as_ref().unwrap(),
                 &assays[0],
                 &assays[1],

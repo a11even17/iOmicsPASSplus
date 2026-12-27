@@ -47,6 +47,16 @@ for (kind in c("binary", "multi")) {
   prior(paste0(kind, "-missing"), missing)
   prior(paste0(kind, "-missing"), missing, test)
 }
+d <- read("tests/fixtures/clinical/binary.tsv")
+d$ID <- sprintf("%04d", seq_len(nrow(d)))
+for (kind in c("logical", "integer")) {
+  labels <- if (kind == "logical") c("F", "T") else c("0", "100000")
+  typed <- d
+  typed$outcome <- labels[as.integer(factor(d$outcome))]
+  path <- file.path(work, paste0(kind, ".tsv"))
+  write(typed, path)
+  prior(kind, path)
+}
 d <- read("tests/fixtures/clinical/multi.tsv")
 d$a[d$outcome == "mid"] <- NA
 write(d, missing)

@@ -9,7 +9,6 @@ use super::Prepared;
 use super::results::Selection;
 use crate::Config;
 use crate::output::{Num, write_file};
-use crate::table::Table;
 
 // start at the mode and sum ratios in both directions to avoid factorial overflow
 fn hypergeo(population: usize, marked: usize, draws: usize, hits: usize) -> f64 {
@@ -98,7 +97,7 @@ impl Prepared {
         for (i, &(a, b)) in pairs.iter().enumerate() {
             outgoing[a].push((i, b));
         }
-        let mut table = Table::open(path)?;
+        let mut table = cfg.input_table(path, 3)?;
         ensure!(
             table.header.len() >= 3,
             "expected gene, pathway and annotation in {}",

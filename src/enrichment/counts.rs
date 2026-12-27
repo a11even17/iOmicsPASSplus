@@ -40,7 +40,7 @@ struct Pathway {
 }
 
 fn pathways(path: &Path, symbols: &mut Symbols, class: Option<&str>) -> Result<Vec<Pathway>> {
-    let mut table = Table::open(path)?;
+    let mut table = Table::input(path, 3)?;
     ensure!(
         table.header.len() >= 3,
         "pathways need gene, pathway id and annotation columns"
@@ -116,7 +116,7 @@ fn gene_background(symbols: &mut Symbols, cfg: &Config, opts: &Options) -> Resul
             let x = (opts.layer != Layer::Y && !cfg.x.as_os_str().is_empty()).then_some(&cfg.x);
             let y = cfg.y.as_ref().filter(|_| opts.layer != Layer::X);
             for path in [x, y].into_iter().flatten() {
-                let mut table = Table::open(path)?;
+                let mut table = Table::input(path, 1)?;
                 let mut r = StringRecord::new();
                 while table.read(&mut r)? {
                     bg.insert(symbols.id(&r[0]));
@@ -235,7 +235,7 @@ fn network_tests(
 ) -> Result<Tests> {
     let mut pairs = HashMap::new();
     for path in [&cfg.within, &cfg.between].into_iter().flatten() {
-        let mut table = Table::open(path)?;
+        let mut table = Table::input(path, 2)?;
         ensure!(
             table.header.len() >= 2,
             "network needs two endpoint columns"

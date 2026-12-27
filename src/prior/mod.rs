@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::output::{RNum, write_file};
-use crate::table::{Table, number};
+use crate::table::{Identifier, Table, number};
 use anyhow::{Context, Result, ensure};
 use csv::StringRecord;
 use icu_collator::Collator;
@@ -22,7 +22,7 @@ struct Clinical {
 
 impl Clinical {
     fn read(path: &Path) -> Result<Self> {
-        let mut table = Table::open(path)?;
+        let mut table = Table::input(path, 1)?;
         ensure!(
             table.header.len() >= 2,
             "expected sample ids and clinical variables"
@@ -57,25 +57,30 @@ impl Clinical {
     }
     fn levels(&self, index: usize, categorical: bool) -> Levels {
         let values = || self.data.iter().map(|r| &r[index]).filter(|v| !missing(v));
-        if values().all(|s| s.parse::<f64>().is_ok()) {
+        let kind = Identifier::infer(values());
+        if matches!(
+            kind,
+            Identifier::Integer | Identifier::Real | Identifier::Unknown
+        ) {
             if !categorical {
                 return Levels::Continuous;
             }
-            let mut nums: Vec<f64> = values().map(|s| s.parse().unwrap()).collect();
+            let mut nums: Vec<f64> = values().map(|s| s.trim().parse().unwrap()).collect();
             nums.sort_unstable_by(f64::total_cmp);
             nums.dedup();
-            return Levels::Numeric(nums);
+            return Levels::Numeric(nums, kind);
         }
         // r's factor order sets the reference category, even when only the case differs
         let collator = Collator::try_new(Default::default(), Default::default())
             .expect("built-in root collation data");
         let mut seen = HashSet::new();
         let mut labels: Vec<_> = values()
-            .filter(|v| seen.insert(*v))
-            .map(str::to_owned)
+            .map(|v| kind.read(v))
+            .filter(|v| seen.insert(v.clone()))
+            .map(|v| v.into_owned())
             .collect();
         labels.sort_by(|a, b| collator.compare(a, b));
-        Levels::Text(labels)
+        Levels::Text(labels, kind)
     }
 }
 
@@ -90,25 +95,28 @@ struct Variable {
 
 enum Levels {
     Continuous,
-    Numeric(Vec<f64>),
-    Text(Vec<String>),
+    Numeric(Vec<f64>, Identifier),
+    Text(Vec<String>, Identifier),
 }
 
 impl Levels {
     fn len(&self) -> usize {
         match self {
             Self::Continuous => 0,
-            Self::Numeric(v) => v.len(),
-            Self::Text(v) => v.len(),
+            Self::Numeric(v, _) => v.len(),
+            Self::Text(v, _) => v.len(),
         }
     }
 
     fn index(&self, s: &str) -> Option<usize> {
         match self {
             Self::Continuous => None,
-            Self::Text(v) => v.iter().position(|x| x == s),
-            Self::Numeric(v) => {
-                let value = s.parse::<f64>().ok()?;
+            Self::Text(v, kind) => {
+                let name = kind.read(s);
+                v.iter().position(|x| x == &name)
+            }
+            Self::Numeric(v, _) => {
+                let value = s.trim().parse::<f64>().ok()?;
                 v.iter().position(|&x| x == value)
             }
         }
@@ -117,8 +125,11 @@ impl Levels {
     fn labels(self) -> Vec<String> {
         match self {
             Self::Continuous => Vec::new(),
-            Self::Text(labels) => labels,
-            Self::Numeric(v) => v.into_iter().map(|x| RNum(x).to_string()).collect(),
+            Self::Text(labels, _) => labels,
+            Self::Numeric(v, Identifier::Integer) => {
+                v.into_iter().map(|x| (x as i32).to_string()).collect()
+            }
+            Self::Numeric(v, _) => v.into_iter().map(|x| RNum(x).to_string()).collect(),
         }
     }
 }

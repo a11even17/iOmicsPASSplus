@@ -8,7 +8,7 @@ use csv::StringRecord;
 use crate::Config;
 use crate::output::{Num, write_file};
 use crate::stats::{NA, mean};
-use crate::table::{Table, number};
+use crate::table::number;
 
 pub struct Samples {
     pub ids: Vec<String>,
@@ -20,8 +20,9 @@ pub struct Samples {
 }
 
 impl Samples {
-    pub fn read(path: &Path) -> Result<Self> {
-        let mut table = Table::open(path)?;
+    pub fn read(cfg: &Config) -> Result<Self> {
+        let path = &cfg.phenotype;
+        let mut table = cfg.input_table(path, 2)?;
         ensure!(
             table.header.len() >= 2,
             "expected sample and class in {}",
@@ -68,9 +69,9 @@ impl Samples {
     }
 
     // keep the original sample indices so the correlation filter runs before prior exclusions
-    pub fn align(&mut self, assays: &[Assay], prior: Option<&Path>) -> Result<()> {
-        if let Some(path) = prior {
-            let mut table = Table::open(path)?;
+    pub fn align(&mut self, assays: &[Assay], cfg: &Config) -> Result<()> {
+        if let Some(path) = cfg.prior.as_deref().filter(|_| cfg.use_prior) {
+            let mut table = cfg.input_table(path, 1)?;
             let cols: Vec<_> = table
                 .header
                 .iter()
@@ -168,7 +169,7 @@ impl Assay {
     ) -> Result<Self> {
         let kind = ['X', 'Y', 'Z'][index];
         let log = cfg.log[index];
-        let mut table = Table::open(path)?;
+        let mut table = cfg.input_table(path, 1)?;
         let mut index_by_sample = vec![None; samples.ids.len()];
         for (col, name) in table.header.iter().enumerate().skip(1) {
             if let Ok(s) = samples.ids.binary_search_by(|id| id.as_str().cmp(name)) {

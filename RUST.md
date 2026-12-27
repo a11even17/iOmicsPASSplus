@@ -39,7 +39,7 @@ The first call prints the selected penalty. The second uses that value to fit se
 
 ## Files and commands
 
-Use input tables with a header and UTF-8 names. The reader tries tabs first, then commas for single-column headers, matching the app’s upload order. Output tables keep their original delimiters. Use `NA` or an empty numeric field for a missing measurement. Keep sample IDs consistent across files. A path inside a parameter file is resolved from the working directory of `run`. Absolute paths are useful when you move the parameter file. Use a fresh output directory for each analysis. Files unrelated to the current run are left in place.
+Use input tables with a header and UTF-8 names. The reader tries tabs first, then commas for single-column headers, matching the app’s upload order. Output tables keep their original delimiters. Use `NA` or an empty numeric field for a missing measurement. Keep sample IDs consistent across files. As in R, a column of integer IDs loses leading zeros, while mixed text IDs and measurement headers keep their spelling. Use a prefix such as `S001` when padding matters. The legacy discovery reader keeps identifiers literal. A path inside a parameter file is resolved from the working directory of `run`. Absolute paths are useful when you move the parameter file. Use a fresh output directory for each analysis. Files unrelated to the current run are left in place.
 
 | R entry point | Rust command | Result |
 | --- | --- | --- |

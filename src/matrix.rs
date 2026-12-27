@@ -35,7 +35,7 @@ pub fn read_values(path: &Path, row: &StringRecord, values: &mut Vec<f64>) -> Re
 
 impl Matrix {
     pub fn read(path: &Path) -> Result<Self> {
-        let mut table = Table::open(path)?;
+        let mut table = Table::input(path, 1)?;
         let samples = sample_ids(&table, path)?;
         let mut names = Vec::new();
         let mut values = Vec::new();
