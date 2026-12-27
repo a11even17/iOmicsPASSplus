@@ -1,0 +1,305 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Write;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use csv::StringRecord;
+
+use crate::Config;
+use crate::output::{Num, write_file};
+use crate::stats::{NA, mean};
+use crate::table::{Table, number};
+
+pub struct Samples {
+    pub ids: Vec<String>,
+    pub labels: Vec<String>,
+    pub class: Vec<usize>,
+    pub groups: Vec<Vec<usize>>,
+    pub common: Vec<usize>,
+    prior: Option<Vec<Vec<f64>>>,
+}
+
+impl Samples {
+    pub fn read(path: &Path) -> Result<Self> {
+        let mut table = Table::open(path)?;
+        ensure!(
+            table.header.len() >= 2,
+            "expected sample and class in {}",
+            path.display()
+        );
+        let mut assignments = BTreeMap::new();
+        let mut labels = BTreeSet::new();
+        let mut row = StringRecord::new();
+        while table.read(&mut row)? {
+            let id = &row[0];
+            let label = row[1].replace(' ', "_");
+            ensure!(
+                !id.is_empty() && !label.is_empty(),
+                "empty sample or class in {}",
+                path.display()
+            );
+            ensure!(!label.contains(['/', '\\']), "invalid class name {label:?}");
+            if let Some(prev) = assignments.insert(id.to_owned(), label.clone()) {
+                ensure!(label == prev, "sample {id} occurs in more than one class");
+            }
+            labels.insert(label);
+        }
+        ensure!(
+            labels.len() >= 2,
+            "at least two phenotypic groups are required"
+        );
+        let labels: Vec<_> = labels.into_iter().collect();
+        let (ids, class): (Vec<_>, Vec<_>) = assignments
+            .into_iter()
+            .map(|(id, label)| (id, labels.binary_search(&label).unwrap()))
+            .unzip();
+        let mut groups = vec![Vec::new(); labels.len()];
+        for (i, &g) in class.iter().enumerate() {
+            groups[g].push(i);
+        }
+        Ok(Self {
+            ids,
+            labels,
+            class,
+            groups,
+            common: Vec::new(),
+            prior: None,
+        })
+    }
+
+    // keep the original sample indices so the correlation filter runs before prior exclusions
+    pub fn align(&mut self, assays: &[Assay], prior: Option<&Path>) -> Result<()> {
+        if let Some(path) = prior {
+            let mut table = Table::open(path)?;
+            let cols: Vec<_> = table
+                .header
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(col, name)| (col, self.labels.binary_search(&name.replace(' ', "_")).ok()))
+                .collect();
+            let mut priors = vec![Vec::new(); self.ids.len()];
+            let mut row = StringRecord::new();
+            while table.read(&mut row)? {
+                let Ok(i) = self.ids.binary_search_by(|id| id.as_str().cmp(&row[0])) else {
+                    continue;
+                };
+                let mut values = vec![1.; self.labels.len()];
+                let mut present = false;
+                for &(j, class) in &cols {
+                    let x = number(&row[j])?;
+                    present |= !x.is_nan() && x != NA;
+                    if let Some(g) = class {
+                        values[g] = if x.is_nan() { NA } else { x };
+                    }
+                }
+                if present {
+                    priors[i] = values;
+                }
+            }
+            self.prior = Some(priors);
+        }
+        for assay in assays {
+            ensure!(
+                !assay.order.is_empty(),
+                "no features passed the filters in data {}",
+                assay.kind
+            );
+        }
+        self.common = (0..self.ids.len())
+            .filter(|&s| self.has_prior(s) && assays.iter().all(|a| a.present[s]))
+            .collect();
+        for (g, members) in self.groups.iter_mut().enumerate() {
+            members.retain(|s| self.common.binary_search(s).is_ok());
+            ensure!(
+                !members.is_empty(),
+                "no common samples in class {}",
+                self.labels[g]
+            );
+        }
+        ensure!(
+            self.common.len() > self.labels.len(),
+            "insufficient common samples for pooled variance"
+        );
+        Ok(())
+    }
+
+    pub fn has_prior(&self, i: usize) -> bool {
+        self.prior.as_ref().is_none_or(|p| !p[i].is_empty())
+    }
+
+    pub fn prior(&self, sample: usize, group: usize, cv: bool) -> f64 {
+        if let Some(p) = &self.prior {
+            return p[sample][group];
+        }
+        // cv uses the reciprocal class size but the final model uses equal priors
+        let n = if cv {
+            self.groups[group].len()
+        } else {
+            self.groups.len()
+        };
+        1. / n as f64
+    }
+}
+
+pub struct Feature {
+    pub name: String,
+    pub tag: String,
+    pub kind: char,
+    pub values: Vec<f64>,
+}
+
+pub struct Assay {
+    pub kind: char,
+    pub by_name: HashMap<String, usize>,
+    pub order: Vec<usize>,
+    pub present: Vec<bool>,
+    pub missing: Vec<usize>,
+}
+
+impl Assay {
+    pub fn read(
+        path: &Path,
+        index: usize,
+        cfg: &Config,
+        samples: &Samples,
+        features: &mut Vec<Feature>,
+    ) -> Result<Self> {
+        let kind = ['X', 'Y', 'Z'][index];
+        let log = cfg.log[index];
+        let mut table = Table::open(path)?;
+        let mut columns = Vec::new();
+        let mut sizes = vec![0; samples.groups.len()];
+        for (s, id) in samples.ids.iter().enumerate() {
+            if let Some(j) = table
+                .header
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(j, name)| (name == id).then_some(j))
+            {
+                sizes[samples.class[s]] += 1;
+                columns.push((s, j));
+            }
+        }
+        ensure!(
+            !columns.is_empty(),
+            "no phenotype samples in {}",
+            path.display()
+        );
+        let mut data = Self {
+            kind,
+            by_name: HashMap::new(),
+            order: Vec::new(),
+            present: vec![false; samples.ids.len()],
+            missing: Vec::new(),
+        };
+        let mut row = StringRecord::new();
+        let mut counts = vec![0; sizes.len()];
+        let mut values = vec![NA; samples.ids.len()];
+        while table.read(&mut row)? {
+            let name = &row[0];
+            ensure!(!name.is_empty(), "empty feature name in {}", path.display());
+            counts.fill(0);
+            let mut missing = false;
+            for &(s, j) in &columns {
+                let x = number(&row[j]).with_context(|| {
+                    format!(
+                        "{}: feature {name}, sample {}",
+                        path.display(),
+                        samples.ids[s]
+                    )
+                })?;
+                if x.is_nan() || (log && x == 0.) {
+                    values[s] = NA;
+                    missing = true;
+                } else {
+                    counts[samples.class[s]] += 1;
+                    // match the order of operations in the data frame reader
+                    values[s] = if log {
+                        x.ln() / std::f64::consts::LN_2
+                    } else {
+                        x
+                    };
+                }
+            }
+            if counts
+                .iter()
+                .zip(&sizes)
+                .any(|(&n, &size)| n < cfg.min_obs || n as f64 / (size as f64) < cfg.min_prop)
+            {
+                continue;
+            }
+            if missing {
+                data.missing.push(data.order.len());
+            }
+            for &(s, _) in &columns {
+                data.present[s] |= values[s] != NA;
+            }
+            let idx = *data.by_name.entry(name.to_owned()).or_insert_with(|| {
+                let idx = features.len();
+                features.push(Feature {
+                    name: name.to_owned(),
+                    tag: format!("{name}...dat{kind}"),
+                    kind,
+                    values: vec![NA; values.len()],
+                });
+                idx
+            });
+            // duplicate names share a single entry in the subject map
+            for (to, &from) in features[idx].values.iter_mut().zip(&values) {
+                if from != NA {
+                    *to = from;
+                }
+            }
+            data.order.push(idx);
+        }
+        Ok(data)
+    }
+
+    pub fn intersect_z(&self, z: &Assay, features: &[Feature]) -> Vec<usize> {
+        // the original intersection reads at most as many z rows as the target contains
+        let mut names: Vec<_> = z
+            .order
+            .iter()
+            .take(self.order.len())
+            .map(|&i| &features[i].name)
+            .collect();
+        names.sort_unstable();
+        names
+            .into_iter()
+            .filter_map(|name| self.by_name.get(name).copied())
+            .collect()
+    }
+
+    pub fn transform(&self, features: &mut [Feature], samples: &Samples, dir: &Path) -> Result<()> {
+        let common = &samples.common;
+        let path = dir.join(format!("Ztransform_data{}.txt", self.kind));
+        write_file(&path, |out| {
+            write!(out, "Feature")?;
+            for &s in common {
+                write!(out, "\t{}", samples.ids[s])?;
+            }
+            writeln!(out)?;
+            for &i in &self.order {
+                let feature = &mut features[i];
+                let values = &mut feature.values;
+                let mu = mean(common.iter().map(|&s| values[s]));
+                // the original sd includes the missing sentinel even though the mean skips it
+                let mut sum = 0.;
+                for &s in common {
+                    let d = values[s] - mu;
+                    sum += d * d;
+                }
+                let sd = (sum / (common.len() - 1) as f64).sqrt();
+                write!(out, "{}", feature.tag)?;
+                for &s in common {
+                    values[s] = (values[s] - mu) / sd;
+                    write!(out, "\t{}", Num(values[s]))?;
+                }
+                writeln!(out)?;
+            }
+            Ok(())
+        })
+    }
+}
