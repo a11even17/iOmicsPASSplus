@@ -65,6 +65,13 @@ pub(super) fn minimum(a: &Dense) -> Result<f64> {
     Ok(symmetric(a, false)?.0[0])
 }
 
+pub(super) fn negative_eigen(a: &Dense) -> Result<Option<(Vec<f64>, Dense)>> {
+    if minimum(a)? >= 0. {
+        return Ok(None);
+    }
+    eigen(a).map(Some)
+}
+
 pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
     let (mut values, mut vectors) = symmetric(a, true)?;
     values.reverse();

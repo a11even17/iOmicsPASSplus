@@ -1,4 +1,4 @@
-# run from the repo root, add --large or --stress with the reference-lapack build for singular covariances
+# run from the repo root, add --large for the full tulip fits or --stress for generated cases
 suppressPackageStartupMessages({
   library(huge)
   library(corpcor)
@@ -93,6 +93,10 @@ missing[[1]][1,1:2] <- NA
 missing[[2]][2,3:4] <- NA
 check("missing",missing,logdata = FALSE)
 check("one",small[1])
+# keep the same integer input as the standalone regression in tests/network.rs
+singular <- outer(1:33, 1:17, function(i, j) (i*7 + i*j*13 + j*j*5 + j*17) %% 47 + 1)
+dimnames(singular) <- list(paste0("F", 1:33), paste0("S", 1:17))
+check("singular", list(Protein = singular), lambda = NULL, standard = FALSE, logdata = FALSE)
 set.seed(7401)
 outlier <- matrix(rnorm(8*50),nrow = 8,dimnames = list(paste0("f",1:8),paste0("s",1:50)))
 outlier[,42] <- 80

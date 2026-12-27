@@ -77,6 +77,54 @@ fn calibration_matches_huge_and_stops_before_final_fit() {
 }
 
 #[test]
+fn singular_covariance_and_training_folds_match_r() {
+    use std::fmt::Write;
+
+    let dir = tempdir().unwrap();
+    // 33 features and 17 samples force both covariance repairs and the blocked reduction
+    let mut input = String::from("Feature");
+    for j in 1..=17 {
+        write!(input, "\tS{j}").unwrap();
+    }
+    for i in 1..=33 {
+        write!(input, "\nF{i}").unwrap();
+        for j in 1..=17 {
+            let x = (i * 7 + i * j * 13 + j * j * 5 + j * 17) % 47 + 1;
+            write!(input, "\t{x}").unwrap();
+        }
+    }
+    let layer = Layer {
+        name: "Protein".into(),
+        path: dir.path().join("X.tsv"),
+    };
+    fs::write(&layer.path, input).unwrap();
+    let opts = NetworkOptions {
+        log_transform: false,
+        standardize: false,
+        detect_outliers: false,
+        num_lambda: 6,
+        folds: 3,
+        criterion: Criterion::Cv,
+        ..Default::default()
+    };
+    let result = infer(&[layer], dir.path(), &opts).unwrap().result;
+    let ResultKind::Calibration {
+        criterion,
+        lambda,
+        scores,
+    } = result
+    else {
+        panic!("expected calibration")
+    };
+    assert_eq!(criterion, Criterion::Aic);
+    assert_eq!(lambda, scores[2].lambda);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("CalibrationScores_glasso.csv")).unwrap(),
+        include_str!("fixtures/network/expected/singular-calibration.csv")
+    );
+}
+
+#[test]
 fn empty_network_still_writes_a_header() {
     let dir = tempdir().unwrap();
     let opts = NetworkOptions {

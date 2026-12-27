@@ -1,11 +1,11 @@
 use super::{Dense, glasso};
 use anyhow::{Result, bail};
 
-#[cfg(not(feature = "reference-lapack"))]
+#[cfg(any(test, not(feature = "reference-lapack")))]
 mod native;
 #[cfg(feature = "reference-lapack")]
 mod reference;
-use backend::{eigen, is_spd, minimum};
+use backend::{is_spd, minimum, negative_eigen};
 pub(super) use backend::{log_determinant, svd};
 #[cfg(not(feature = "reference-lapack"))]
 use native as backend;
@@ -29,11 +29,10 @@ fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
 
 // keep the existing covariance when no correction is needed
 pub(super) fn correction(a: &Dense, training: bool) -> Result<Option<Dense>> {
-    if minimum(a)? >= 0. {
-        return Ok(None);
-    }
     if !training {
-        let (values, vectors) = eigen(a)?;
+        let Some((values, vectors)) = negative_eigen(a)? else {
+            return Ok(None);
+        };
         // corpcor lifts the small eigenvalues on the full sample
         let scale = values.iter().map(|x| x.abs()).fold(0., f64::max);
         let delta = 2. * a.nrows() as f64 * scale * f64::EPSILON;
@@ -43,6 +42,9 @@ pub(super) fn correction(a: &Dense, training: bool) -> Result<Option<Dense>> {
         return Ok(Some(result));
     }
 
+    if minimum(a)? >= 0. {
+        return Ok(None);
+    }
     // pracma uses the polar factor inside each training fold
     let (singular, v) = svd(a)?;
     let mut result = (a + reconstruct(&v, &singular)) * 0.5;

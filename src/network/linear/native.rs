@@ -15,16 +15,28 @@ pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
     svd::decompose(a)
 }
 
-pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
+fn reduce(a: &Dense) -> Result<tridiagonal::Tridiagonal> {
     ensure!(
         a.is_square() && !a.is_empty(),
         "expected a nonempty square matrix"
     );
-    let n = a.nrows();
-    if n == 1 {
-        return Ok((vec![a[(0, 0)]], Dense::identity(1, 1)));
+    Ok(tridiagonal::reduce(a.clone()))
+}
+
+pub(super) fn negative_eigen(a: &Dense) -> Result<Option<(Vec<f64>, Dense)>> {
+    // r checks the sign with dsterf first, we can reuse the reduction if it needs vectors too
+    let t = reduce(a)?;
+    if smallest(&t)? >= 0. {
+        return Ok(None);
     }
-    let t = tridiagonal::reduce(a.clone());
+    eigen(t).map(Some)
+}
+
+fn eigen(t: tridiagonal::Tridiagonal) -> Result<(Vec<f64>, Dense)> {
+    let n = t.d.len();
+    if n == 1 {
+        return Ok((t.d, Dense::identity(1, 1)));
+    }
     let (mut values, mut vectors) =
         mrrr::eigen(&t.d, &t.e).or_else(|_| fallback::eigen(&t.d, &t.e))?;
     let panel = householder::Panel {
@@ -51,14 +63,10 @@ pub(super) fn is_spd(a: &Dense) -> bool {
 }
 
 pub(super) fn minimum(a: &Dense) -> Result<f64> {
-    ensure!(
-        a.is_square() && !a.is_empty(),
-        "expected a nonempty square matrix"
-    );
-    if a.nrows() == 1 {
-        return Ok(a[(0, 0)]);
-    }
-    let t = tridiagonal::reduce(a.clone());
+    smallest(&reduce(a)?)
+}
+
+fn smallest(t: &tridiagonal::Tridiagonal) -> Result<f64> {
     let mut values = t.d.clone();
     if sterf::values(&mut values, &mut t.e.clone()).is_err() {
         values = fallback::values(&t.d, &t.e)?.0;
@@ -128,6 +136,45 @@ mod tests {
         &x * x.transpose()
     }
 
+    // this compares every entry when the reference build is linked to r's lapack
+    #[cfg(feature = "reference-lapack")]
+    #[test]
+    #[ignore = "requires the reference blas and lapack used by r 4.6.1 on apple silicon"]
+    fn standalone_matches_reference_lapack() {
+        use super::super::reference;
+
+        for n in [1, 2, 4, 5, 12, 25, 26, 32, 33, 65, 128, 151, 257] {
+            let a = gram(n);
+            assert_eq!(
+                minimum(&a).unwrap(),
+                reference::minimum(&a).unwrap(),
+                "minimum, n={n}"
+            );
+            assert_eq!(is_spd(&a), reference::is_spd(&a), "cholesky, n={n}");
+            let (w, z) = eigen(reduce(&a).unwrap()).unwrap();
+            let (values, vectors) = reference::eigen(&a).unwrap();
+            assert_eq!(w, values, "eigenvalues, n={n}");
+            assert!(z == vectors, "eigenvectors, n={n}");
+            assert!(
+                negative_eigen(&a).unwrap() == reference::negative_eigen(&a).unwrap(),
+                "correction, n={n}"
+            );
+            let b = a + Dense::identity(n, n);
+            assert_eq!(
+                log_determinant(&b),
+                reference::log_determinant(&b),
+                "determinant, n={n}"
+            );
+            for (m, p) in [(n, n), (2 * n + 1, n), (n, 2 * n + 1), (n, n + 2)] {
+                let x = measurements(m, p);
+                let (s, v) = svd(&x).unwrap();
+                let (values, vectors) = reference::svd(&x).unwrap();
+                assert_eq!(s, values, "singular values, {m} by {p}");
+                assert!(v == vectors, "right singular vectors, {m} by {p}");
+            }
+        }
+    }
+
     #[test]
     fn minimum_matches_r_on_both_sides_of_the_panel_cutoff() {
         for (n, expected) in [
@@ -166,7 +213,7 @@ mod tests {
                 -0.055907205357165306,
             ),
         ] {
-            let (d, v) = eigen(&gram(n)).unwrap();
+            let (d, v) = eigen(reduce(&gram(n)).unwrap()).unwrap();
             assert_eq!(
                 (d[0], d[n - 1], v[(0, 0)], v[(n - 1, n - 1)]),
                 (first, last, x, y)
@@ -245,7 +292,7 @@ mod tests {
         assert_eq!(v[(1, 14)], 0.3631480506839973);
 
         let a = Dense::from_fn(13, 13, |i, j| if i == j { 1e204 } else { 0.25e204 });
-        let (w, v) = eigen(&a).unwrap();
+        let (w, v) = eigen(reduce(&a).unwrap()).unwrap();
         assert_eq!(w[0], 4.000000000000002e204);
         assert_eq!(v[(12, 1)], 0.19585727096863983);
         assert_eq!(v[(12, 11)], -0.3439883333546755);
@@ -261,7 +308,7 @@ mod tests {
             1 => e[i.min(j)],
             _ => 0.,
         });
-        let (values, vectors) = eigen(&a).unwrap();
+        let (values, vectors) = eigen(reduce(&a).unwrap()).unwrap();
         assert_eq!(
             values,
             [

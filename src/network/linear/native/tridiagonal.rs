@@ -29,7 +29,7 @@ pub(super) fn scaling(max: f64) -> f64 {
 
 pub(super) fn reduce(mut a: Dense) -> Tridiagonal {
     let n = a.nrows();
-    let scale = scaling(a.amax());
+    let scale = if n == 1 { 1. } else { scaling(a.amax()) };
     if scale != 1. {
         a *= scale;
     }
