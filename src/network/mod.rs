@@ -1,8 +1,11 @@
 mod calibrate;
+mod cluster;
 mod data;
 mod glasso;
+mod heatmap;
 mod hybrid;
 mod linear;
+mod plots;
 mod tables;
 
 use anyhow::{Context, Result, ensure};
@@ -11,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 pub use calibrate::Score;
 use data::Data;
+pub use plots::Reports;
 type Dense = nalgebra::DMatrix<f64>;
 
 #[derive(Clone, Debug)]
@@ -55,6 +59,7 @@ pub struct NetworkOptions {
     pub criterion: Criterion,
     pub prior: Option<PathBuf>,
     pub cutoff: f64,
+    pub reports: Reports,
 }
 
 impl Default for NetworkOptions {
@@ -71,6 +76,7 @@ impl Default for NetworkOptions {
             criterion: Criterion::Ebic,
             prior: None,
             cutoff: 0.5,
+            reports: Reports::default(),
         }
     }
 }
@@ -119,17 +125,45 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
         opts.cutoff.is_finite() && opts.cutoff >= 0.,
         "invalid hybrid cutoff"
     );
+    let reports = &opts.reports;
+    if let Some(tag) = &reports.tag {
+        ensure!(!tag.contains(['/', '\\', '\0']), "invalid report tag");
+    }
     let mut data = Data::read(inputs, opts)?;
+    fs::create_dir_all(output).with_context(|| format!("creating {}", output.display()))?;
+    let stage = tempfile::tempdir_in(output)?;
+    let dir = stage.path();
+
     let mut outliers = Vec::new();
     let mut pca_percentages = None;
     if inputs.len() > 1
-        && opts.detect_outliers
-        && let Some(pca) = data.pca(true)?
+        && (opts.detect_outliers || reports.pca)
+        && let Some(pca) = data.pca(opts.detect_outliers)?
     {
+        if reports.outliers && opts.detect_outliers {
+            reports.boxplots(dir, inputs, &data, &pca)?;
+        }
+        if reports.pca {
+            reports.pca(dir, inputs, &data, &pca)?;
+        }
         pca_percentages = Some(pca.percentages);
         outliers = data.remove_outliers(&pca);
     }
+    ensure!(
+        !reports.covariance || data.names.len() <= 2000,
+        "use --no-covariance-plot above 2000 features"
+    );
     let raw = data::covariance(&data.values, opts.correlation)?;
+    let heatmap = if reports.covariance {
+        let map = heatmap::Heatmap::new(&raw, inputs, &data);
+        map.cross(
+            &reports.path(dir, "Heatmap_CrossCovarianceMatrix", "png"),
+            &raw,
+        )?;
+        Some(map)
+    } else {
+        None
+    };
     let corrected;
     let s = if opts.correlation {
         &raw
@@ -137,9 +171,6 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
         corrected = linear::corrected(&raw, false)?;
         &corrected
     };
-    fs::create_dir_all(output).with_context(|| format!("creating {}", output.display()))?;
-    let stage = tempfile::tempdir_in(output)?;
-    let dir = stage.path();
     let (result, hit_limit) = if let Some(lambda) = opts.lambda {
         let fit = glasso::path(s, &[lambda], |_, _| {})?;
         let partial = partial_correlation(&fit.precision);
@@ -168,6 +199,15 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                     1.
                 }
             });
+            if let Some(map) = &heatmap {
+                map.panels(
+                    &reports.path(dir, "Plots_Hybridmethod", "png"),
+                    &raw,
+                    s,
+                    &fit.precision,
+                    Some((&prior, &fused, &adjacency)),
+                )?;
+            }
             Some(tables::network(
                 &dir.join("Fusednetwork_hybridmethod.txt"),
                 inputs,
@@ -177,6 +217,15 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                 false,
             )?)
         } else {
+            if let Some(map) = &heatmap {
+                map.panels(
+                    &reports.path(dir, "Plots_glasso", "png"),
+                    &raw,
+                    s,
+                    &fit.precision,
+                    None,
+                )?;
+            }
             None
         };
         (ResultKind::Network { edges, fused_edges }, fit.hit_limit)
@@ -184,6 +233,9 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
         let (scores, limit) = calibrate::calibrate(&data.values, &raw, s, opts)?;
         let (criterion, lambda) = calibrate::choose(&scores, opts.criterion);
         calibrate::write(&dir.join("CalibrationScores_glasso.csv"), &scores)?;
+        if reports.calibration {
+            reports.calibration(dir, &scores, opts.folds)?;
+        }
         (
             ResultKind::Calibration {
                 criterion,

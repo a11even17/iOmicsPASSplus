@@ -8,4 +8,5 @@ pub mod network;
 mod output;
 pub mod predict;
 pub mod prior;
+pub mod report;
 mod stats;

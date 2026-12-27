@@ -152,11 +152,17 @@ impl Pca {
             }
         }
         let (singular, v) = linear::svd(&data).context("computing principal components")?;
-        let projected = data * v.columns(0, 2);
-        let coordinates = std::array::from_fn(|i| projected.column(i).as_slice().to_vec());
+        let coordinates = std::array::from_fn(|i| {
+            let mut column = vec![0.; n];
+            for (x, &loading) in data.column_iter().zip(v.column(i).iter()) {
+                super::glasso::add_scaled(&mut column, x.as_slice(), loading);
+            }
+            column
+        });
         // NetDeconvolute labels the axes with the ratio of standard deviations
-        let sum = singular.iter().sum::<f64>();
-        let percentages = std::array::from_fn(|i| singular[i] / sum * 100.);
+        let denom = ((n - 1) as f64).sqrt();
+        let sum = singular.iter().map(|x| x / denom).sum::<f64>();
+        let percentages = std::array::from_fn(|i| singular[i] / denom / sum * 100.);
         Ok(Self {
             coordinates,
             percentages,

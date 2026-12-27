@@ -8,6 +8,7 @@ use std::path::Path;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Score {
     pub lambda: f64,
+    pub cv_lambda: f64,
     pub aic: f64,
     pub bic: f64,
     pub ebic: f64,
@@ -128,6 +129,8 @@ pub(super) fn calibrate(
         "fold count must be between 2 and the sample count"
     );
     let grid = penalties(s, opts)?;
+    // glasso_cv creates its own grid from the uncorrected covariance
+    let cv_grid = penalties(raw, opts)?;
     let mut scores = vec![Score::default(); grid.len()];
     let n = data.nrows() as f64;
     let p = data.ncols() as f64;
@@ -139,6 +142,7 @@ pub(super) fn calibrate(
         let bic = loss + k * n.ln();
         scores[idx] = Score {
             lambda: grid[idx],
+            cv_lambda: cv_grid[idx],
             aic: loss + 2. * k,
             bic,
             ebic: bic + 2. * k * p.ln(),
@@ -147,8 +151,6 @@ pub(super) fn calibrate(
         };
     })?;
 
-    // glasso_cv creates its own grid from the uncorrected covariance
-    let cv_grid = penalties(raw, opts)?;
     let folds: Vec<_> = (0..opts.folds)
         .into_par_iter()
         .map(|k| {
@@ -194,6 +196,7 @@ mod tests {
         let scores = [
             Score {
                 lambda: 1.,
+                cv_lambda: 1.,
                 aic: 1.,
                 ebic: 2.,
                 bic: 3.,
@@ -202,6 +205,7 @@ mod tests {
             },
             Score {
                 lambda: 0.5,
+                cv_lambda: 0.5,
                 aic: 2.,
                 ebic: 1.,
                 bic: 2.,
@@ -210,6 +214,7 @@ mod tests {
             },
             Score {
                 lambda: 0.25,
+                cv_lambda: 0.25,
                 aic: 2.,
                 ebic: 1.,
                 bic: 1.,

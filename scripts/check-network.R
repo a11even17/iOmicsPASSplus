@@ -30,7 +30,7 @@ check <- function(tag, inputs, lambda = 0.2, grid = NULL, correlation = FALSE,
   dir.create(file.path(path,"iOmicsPASS/inputFiles"), recursive = TRUE)
   old <- setwd(path)
   on.exit(setwd(old))
-  flags <- c("network","rust","--names",paste(names(inputs),collapse=","),"--criterion","CV")
+  flags <- c("network","rust","--no-plots","--names",paste(names(inputs),collapse=","),"--criterion","CV")
   for (i in seq_along(inputs)) {
     file <- paste0(LETTERS[23+i],".tsv")
     write(data.frame(Feature=rownames(inputs[[i]]), inputs[[i]], check.names=FALSE),file)

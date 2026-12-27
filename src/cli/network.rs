@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
 use clap::Args;
-use iomicspass::network::{self, Criterion, Layer, NetworkOptions, ResultKind};
+use iomicspass::network::{self, Criterion, Layer, NetworkOptions, Reports, ResultKind};
 
 #[derive(Args)]
 pub(crate) struct Network {
@@ -37,6 +37,21 @@ pub(crate) struct Network {
     no_standardize: bool,
     #[arg(long)]
     no_outliers: bool,
+    /// skip both principal component analysis and outlier detection
+    #[arg(long)]
+    skip_pca: bool,
+    /// write the result tables only
+    #[arg(long)]
+    no_plots: bool,
+    #[arg(long)]
+    no_pca_plot: bool,
+    #[arg(long)]
+    no_model_plot: bool,
+    #[arg(long)]
+    no_covariance_plot: bool,
+    /// append a tag to report filenames
+    #[arg(long)]
+    tag: Option<String>,
     /// five-column signed network for the hybrid method
     #[arg(long, requires = "lambda")]
     prior_network: Option<PathBuf>,
@@ -72,7 +87,7 @@ impl Network {
         let opts = NetworkOptions {
             log_transform: !self.no_log,
             standardize: !self.no_standardize,
-            detect_outliers: !self.no_outliers,
+            detect_outliers: !self.no_outliers && !self.skip_pca,
             correlation: self.correlation,
             lambda: self.lambda,
             lambdas: self.lambdas,
@@ -81,6 +96,13 @@ impl Network {
             criterion: self.criterion,
             prior: self.prior_network,
             cutoff: self.cutoff,
+            reports: Reports {
+                tag: self.tag,
+                pca: !self.no_plots && !self.skip_pca && !self.no_pca_plot,
+                outliers: !self.no_plots,
+                calibration: !self.no_plots && !self.no_model_plot,
+                covariance: !self.no_plots && !self.no_covariance_plot,
+            },
         };
         let summary = network::infer(&layers, &self.output, &opts)?;
         if summary.hit_limit {

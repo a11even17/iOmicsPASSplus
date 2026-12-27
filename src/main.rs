@@ -19,6 +19,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// plot cross-validation results from CVerrors.txt
+    PlotCv {
+        input: PathBuf,
+        output: Option<PathBuf>,
+        /// use the shorter labels from the in-memory plot
+        #[arg(long)]
+        compact: bool,
+    },
     /// calibrate or infer a graphical lasso network
     Network(Box<cli::network::Network>),
     /// discover signatures from an input_param file
@@ -32,6 +40,9 @@ enum Command {
         /// also write the standalone program's imputedData tables
         #[arg(long)]
         dump_imputed: bool,
+        /// write CVplot_Penalty.pdf alongside the cross-validation results
+        #[arg(long)]
+        plot_cv: bool,
     },
     /// write an input_param file with the createInputParam defaults
     Params(Box<Params>),
@@ -165,13 +176,26 @@ fn main() -> Result<()> {
         && !name.starts_with('-')
         && !matches!(
             name,
-            "run" | "params" | "predict" | "prior" | "network" | "help"
+            "run" | "params" | "predict" | "prior" | "network" | "plot-cv" | "help"
         )
         && std::path::Path::new(name).is_file()
     {
         args.insert(1, "run".into());
     }
     match Cli::parse_from(args).command {
+        Command::PlotCv {
+            input,
+            output,
+            compact,
+        } => {
+            let input = if input.is_dir() {
+                input.join("CVerrors.txt")
+            } else {
+                input
+            };
+            let output = output.unwrap_or_else(|| input.with_file_name("CVplot_Penalty.pdf"));
+            iomicspass::report::plot_cv(&input, &output, compact)
+        }
         Command::Network(args) => args.run(),
         Command::Params(params) => params.write(),
         Command::Prior {
@@ -224,9 +248,21 @@ fn main() -> Result<()> {
             output,
             seed,
             dump_imputed,
+            plot_cv,
         } => {
             let cfg = Config::read(&params)?;
+            ensure!(
+                !plot_cv || cfg.cross_validate,
+                "--plot-cv needs cross-validation"
+            );
             let summary = discovery::run(&cfg, &output, RunOptions { seed, dump_imputed })?;
+            if plot_cv {
+                iomicspass::report::plot_cv(
+                    &output.join("CVerrors.txt"),
+                    &output.join("CVplot_Penalty.pdf"),
+                    true,
+                )?;
+            }
             if let Some(seed) = summary.seed {
                 println!("cross-validation seed {seed}");
             }
