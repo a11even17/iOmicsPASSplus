@@ -1,5 +1,10 @@
+mod cholesky;
+mod householder;
+mod sterf;
+mod tridiagonal;
+
 use super::{Dense, glasso};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use nalgebra::linalg::{SVD, SymmetricEigen};
 
 pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
@@ -23,11 +28,27 @@ pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
 }
 
 pub(super) fn is_spd(a: &Dense) -> bool {
-    a.clone().cholesky().is_some()
+    cholesky::positive(&mut a.clone())
 }
 
 pub(super) fn minimum(a: &Dense) -> Result<f64> {
-    Ok(eigen(a)?.0[a.nrows() - 1])
+    ensure!(
+        a.is_square() && !a.is_empty(),
+        "expected a nonempty square matrix"
+    );
+    if a.nrows() == 1 {
+        return Ok(a[(0, 0)]);
+    }
+    let tridiagonal::Tridiagonal {
+        a,
+        tau,
+        mut d,
+        mut e,
+        scale,
+    } = tridiagonal::reduce(a.clone());
+    drop((a, tau));
+    sterf::values(&mut d, &mut e)?;
+    Ok(d.into_iter().fold(f64::INFINITY, f64::min) * (1. / scale))
 }
 
 // CV_score calls determinant(), which uses pivoted lu instead of the scaled cholesky in huge
@@ -66,4 +87,39 @@ pub(in crate::network) fn log_determinant(precision: &Dense) -> f64 {
         }
     }
     logdet
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gram(n: usize) -> Dense {
+        let x = Dense::from_fn(n, 4, |i, j| {
+            let (i, j) = (i + 1, j + 1);
+            ((i * 13 + j * 7 + i * j * 5) % 19) as f64 - 9.
+        });
+        &x * x.transpose()
+    }
+
+    #[test]
+    fn minimum_matches_r_on_both_sides_of_the_panel_cutoff() {
+        for (n, expected) in [
+            (4, 4.040353621889702),
+            (5, -1.9707653811803693e-14),
+            (12, -9.84882179250347e-14),
+            (33, -4.754557231628026e-13),
+            (92, -1.9987311900751754e-12),
+        ] {
+            assert_eq!(minimum(&gram(n)).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn chol_can_succeed_with_a_negative_minimum() {
+        // this is why we can't use a successful chol as a shortcut before eigen
+        let a = gram(5);
+        assert!(is_spd(&a));
+        assert!(minimum(&a).unwrap() < 0.);
+        assert!(!is_spd(&gram(12)));
+    }
 }

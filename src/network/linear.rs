@@ -1,11 +1,16 @@
 use super::{Dense, glasso};
 use anyhow::{Result, bail};
 
-#[cfg_attr(feature = "reference-lapack", path = "linear/reference.rs")]
-#[cfg_attr(not(feature = "reference-lapack"), path = "linear/native.rs")]
-mod backend;
+#[cfg(not(feature = "reference-lapack"))]
+mod native;
+#[cfg(feature = "reference-lapack")]
+mod reference;
 use backend::{eigen, is_spd, minimum};
 pub(super) use backend::{log_determinant, svd};
+#[cfg(not(feature = "reference-lapack"))]
+use native as backend;
+#[cfg(feature = "reference-lapack")]
+use reference as backend;
 
 fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
     let mut result = Dense::zeros(v.nrows(), v.nrows());
@@ -24,22 +29,10 @@ fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
 
 // keep the existing covariance when no correction is needed
 pub(super) fn correction(a: &Dense, training: bool) -> Result<Option<Dense>> {
-    #[cfg(not(feature = "reference-lapack"))]
-    if is_spd(a) {
-        return Ok(None);
-    }
-    #[cfg(feature = "reference-lapack")]
     if minimum(a)? >= 0. {
         return Ok(None);
     }
-    #[cfg(not(feature = "reference-lapack"))]
-    let (values, vectors) = eigen(a)?;
-    #[cfg(not(feature = "reference-lapack"))]
-    if values.iter().all(|&v| v >= 0.) {
-        return Ok(None);
-    }
     if !training {
-        #[cfg(feature = "reference-lapack")]
         let (values, vectors) = eigen(a)?;
         // corpcor lifts the small eigenvalues on the full sample
         let scale = values.iter().map(|x| x.abs()).fold(0., f64::max);
