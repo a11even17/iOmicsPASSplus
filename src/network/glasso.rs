@@ -254,6 +254,41 @@ impl ActiveBlock {
     }
 }
 
+fn activate(
+    w: &Dense,
+    sample: &[f64],
+    beta: &mut [f64],
+    active: &mut Vec<usize>,
+    mask: &mut [bool],
+    residuals: &mut [f64],
+    lambda: f64,
+) {
+    if active.len() + 1 == sample.len() {
+        return;
+    }
+    // each inactive coordinate sees the same terms in order, but each w column is read contiguously
+    residuals.copy_from_slice(sample);
+    for &k in active.iter() {
+        add_scaled(residuals, w.column(k).as_slice(), -beta[k]);
+    }
+    for j in 0..sample.len() {
+        if mask[j] {
+            continue;
+        }
+        let b = shrink(residuals[j], w[(j, j)], lambda);
+        if b != 0. {
+            active.push(j);
+            mask[j] = true;
+            add_scaled(
+                &mut residuals[j + 1..],
+                &w.column(j).as_slice()[j + 1..],
+                -b,
+            );
+        }
+        beta[j] = b;
+    }
+}
+
 fn descend(s: &Dense, w: &mut Dense, theta: &mut Dense, lambda: f64, tol: f64) -> bool {
     let n = s.nrows();
     let mut sets = vec![Vec::new(); n];
@@ -289,18 +324,15 @@ fn descend(s: &Dense, w: &mut Dense, theta: &mut Dense, lambda: f64, tol: f64) -
             let mut mass = 0.;
             for _ in 0..10000 {
                 let initial = active.len();
-                for j in 0..n {
-                    if mask[j] {
-                        continue;
-                    }
-                    let col = w.column(j);
-                    let b = coordinate(col.as_slice(), beta, active, s[(j, i)], col[j], lambda);
-                    if b != 0. {
-                        active.push(j);
-                        mask[j] = true;
-                    }
-                    beta[j] = b;
-                }
+                activate(
+                    w,
+                    s.column(i).as_slice(),
+                    beta,
+                    active,
+                    &mut mask,
+                    &mut next,
+                    lambda,
+                );
                 let added = active.len() != initial;
 
                 mass = block.refine(w, s.column(i).as_slice(), beta, active, lambda, tol);
@@ -430,6 +462,60 @@ fn scaled_log_det(a: &Dense) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn residual_updates_activate_coordinates_in_the_original_order() {
+        for n in [2, 7, 53, 121] {
+            let w = Dense::from_fn(n, n, |i, j| {
+                if i == j {
+                    1.25
+                } else {
+                    ((i + j) as f64).sin() * 0.05
+                }
+            });
+            let sample: Vec<_> = (0..n).map(|i| (i as f64 * 0.19).cos()).collect();
+            let mut scratch = vec![0.; n];
+            for stride in [1, 3, 11, n + 1] {
+                let mut active: Vec<_> = (1..n).rev().filter(|j| j % stride == 0).collect();
+                let mut mask = vec![false; n];
+                mask[0] = true;
+                let mut actual = vec![0.; n];
+                for &j in &active {
+                    actual[j] = sample[j];
+                    mask[j] = true;
+                }
+                let mut expected = actual.clone();
+                let mut order = active.clone();
+                for j in 1..n {
+                    if mask[j] {
+                        continue;
+                    }
+                    expected[j] = coordinate(
+                        w.column(j).as_slice(),
+                        &expected,
+                        &order,
+                        sample[j],
+                        w[(j, j)],
+                        0.4,
+                    );
+                    if expected[j] != 0. {
+                        order.push(j);
+                    }
+                }
+                activate(
+                    &w,
+                    &sample,
+                    &mut actual,
+                    &mut active,
+                    &mut mask,
+                    &mut scratch,
+                    0.4,
+                );
+                assert_eq!(active, order);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     #[test]
     fn packed_sweeps_preserve_coordinate_order() {
