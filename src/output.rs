@@ -34,11 +34,12 @@ pub struct Num(pub f64);
 impl Display for Num {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let x = self.0;
-        if x.is_sign_negative() {
-            f.write_str("-")?;
-        }
+        // inf over inf in the original classifier gives nan, the sign bit depends on the cpu
         if x.is_nan() {
             return f.write_str("nan");
+        }
+        if x.is_sign_negative() {
+            f.write_str("-")?;
         }
         if x.is_infinite() {
             return f.write_str("inf");
@@ -156,6 +157,9 @@ mod tests {
             (0.00009999999, "0.0001"),
             (9.876543e-275, "9.87654e-275"),
             (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+            (f64::NAN, "nan"),
+            (-f64::NAN, "nan"),
         ] {
             assert_eq!(Num(x).to_string(), expected);
         }

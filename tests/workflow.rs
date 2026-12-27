@@ -101,6 +101,10 @@ fn guide_unpacks_the_full_example_and_runs_each_fit() {
             selected + 1
         );
     }
+    assert_eq!(
+        fs::read_to_string(dir.join("results-cv/SampleClass_Probabilities.txt")).unwrap(),
+        include_str!("fixtures/network/expected/tulip-cv-probabilities.txt")
+    );
     let inputs = dir.join("iOmicsPASS/inputFiles");
     for (name, rows) in [
         ("dataX.txt", 266),
