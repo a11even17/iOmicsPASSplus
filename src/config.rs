@@ -335,12 +335,12 @@ impl Config {
             "MINSIG_SIZE" => self.min_sig_size = count(val)?,
             "MIN_OBS" => self.min_obs = count(val)?,
             "MIN_THRES" => {
-                let t = parse_f64(val)?;
+                let t = parse_f64(val, self.legacy)?;
                 self.min_thres = (t != MIN_THRES_SENTINEL).then_some(t);
             }
             "BACKGROUND_PROP" if self.legacy => self.bg_prop = f64::from(val.parse::<f32>()?),
-            "BACKGROUND_PROP" => self.bg_prop = parse_f64(val)?,
-            "MIN_PROP" => self.min_prop = parse_f64(val)?,
+            "BACKGROUND_PROP" => self.bg_prop = parse_f64(val, self.legacy)?,
+            "MIN_PROP" => self.min_prop = parse_f64(val, self.legacy)?,
             "NORMALIZE_ZBY" => self.normalize_by = parse_normalize_by(val)?,
             _ => return Ok(false),
         }
@@ -365,17 +365,20 @@ fn parse_bool(val: &str) -> Result<bool> {
 
 fn parse_usize(val: &str) -> Result<usize> {
     // createInputParam can write integer counts in scientific notation
-    let x = parse_f64(val)?;
+    let x = parse_f64(val, false)?;
     if x.fract() != 0. || !(0.0..=i32::MAX as f64).contains(&x) {
         bail!("expected a non-negative R integer, got '{val}'");
     }
     Ok(x as usize)
 }
 
-fn parse_f64(val: &str) -> Result<f64> {
-    let v = val
-        .parse::<f64>()
-        .with_context(|| format!("expected number, got '{val}'"))?;
+fn parse_f64(val: &str, legacy: bool) -> Result<f64> {
+    let v = if legacy {
+        val.parse().ok()
+    } else {
+        crate::table::parse_numeric(val)
+    }
+    .with_context(|| format!("expected number, got '{val}'"))?;
     if !v.is_finite() {
         bail!("expected finite number, got '{val}'");
     }

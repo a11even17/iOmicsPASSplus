@@ -97,6 +97,9 @@ check("one",small[1])
 singular <- outer(1:33, 1:17, function(i, j) (i*7 + i*j*13 + j*j*5 + j*17) %% 47 + 1)
 dimnames(singular) <- list(paste0("F", 1:33), paste0("S", 1:17))
 check("singular", list(Protein = singular), lambda = NULL, standard = FALSE, logdata = FALSE)
+# bypass write.table's 15 digit formatting so the original input reaches both readers
+precise <- matrix(sprintf("%.17g", sqrt(singular)/7), nrow(singular), dimnames = dimnames(singular))
+check("full-precision", list(Protein = precise), logdata = FALSE)
 set.seed(7401)
 outlier <- matrix(rnorm(8*50),nrow = 8,dimnames = list(paste0("f",1:8),paste0("s",1:50)))
 outlier[,42] <- 80

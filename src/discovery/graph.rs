@@ -9,7 +9,6 @@ use super::data::{Assay, Feature};
 use crate::Config;
 use crate::output::write_file;
 use crate::stats::Observations;
-use crate::table::number;
 
 pub struct Edge {
     pub a: usize,
@@ -82,7 +81,7 @@ fn read_edges(
     );
     let mut row = StringRecord::new();
     while table.read(&mut row)? {
-        let dir = number(&row[2])?;
+        let dir = cfg.number(&row[2])?;
         ensure!(
             dir == 1. || dir == -1.,
             "direction must be 1 or -1 in {} for {} and {}",

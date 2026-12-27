@@ -1,6 +1,8 @@
 mod identifiers;
+mod numeric;
 
 pub(crate) use identifiers::Identifier;
+pub(crate) use numeric::parse as parse_numeric;
 
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -76,9 +78,7 @@ impl Table {
 pub fn number(value: &str) -> Result<f64> {
     match value.trim() {
         "" | "NA" => Ok(f64::NAN),
-        s => s
-            .parse()
-            .with_context(|| format!("invalid numeric value {value:?}")),
+        s => parse_numeric(s).with_context(|| format!("invalid numeric value {value:?}")),
     }
 }
 

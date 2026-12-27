@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use anyhow::Result;
 use csv::StringRecord;
 
-use super::Table;
+use super::{Table, parse_numeric};
 use crate::output::RNum;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,7 +36,7 @@ impl Identifier {
             Logical
         } else if value.trim().parse::<i32>().is_ok_and(|v| v != i32::MIN) {
             Integer
-        } else if value.trim().parse::<f64>().is_ok() {
+        } else if parse_numeric(value).is_some() {
             Real
         } else {
             Text
@@ -67,10 +67,7 @@ impl Identifier {
                 s.into()
             }
             (Real, "NaN") => s.into(),
-            (Real, _) => s
-                .trim()
-                .parse::<f64>()
-                .map_or_else(|_| s.into(), |v| RNum(v).to_string().into()),
+            (Real, _) => parse_numeric(s).map_or_else(|| s.into(), |v| RNum(v).to_string().into()),
             _ => s.into(),
         }
     }

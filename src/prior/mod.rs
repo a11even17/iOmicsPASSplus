@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::output::{RNum, write_file};
-use crate::table::{Identifier, Table, number};
+use crate::table::{Identifier, Table, number, parse_numeric};
 use anyhow::{Context, Result, ensure};
 use csv::StringRecord;
 use icu_collator::Collator;
@@ -65,7 +65,7 @@ impl Clinical {
             if !categorical {
                 return Levels::Continuous;
             }
-            let mut nums: Vec<f64> = values().map(|s| s.trim().parse().unwrap()).collect();
+            let mut nums: Vec<f64> = values().map(|s| parse_numeric(s).unwrap()).collect();
             nums.sort_unstable_by(f64::total_cmp);
             nums.dedup();
             return Levels::Numeric(nums, kind);
@@ -116,7 +116,7 @@ impl Levels {
                 v.iter().position(|x| x == &name)
             }
             Self::Numeric(v, _) => {
-                let value = s.trim().parse::<f64>().ok()?;
+                let value = parse_numeric(s)?;
                 v.iter().position(|&x| x == value)
             }
         }

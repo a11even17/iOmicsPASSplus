@@ -12,6 +12,7 @@ use icu_collator::Collator;
 use crate::output::{publish, write_file};
 use crate::report::read_cv;
 use crate::stats::round;
+use crate::table::parse_numeric;
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -78,8 +79,12 @@ pub fn summarize(input: &Path, output: &Path, opts: &Options) -> Result<Summary>
 
 fn levels(values: impl Iterator<Item = String>) -> Vec<String> {
     let mut names: Vec<_> = values.collect();
-    if names.iter().all(|s| s.parse::<f64>().is_ok()) {
-        names.sort_by(|a, b| a.parse::<f64>().unwrap().total_cmp(&b.parse().unwrap()));
+    if names.iter().all(|s| parse_numeric(s).is_some()) {
+        names.sort_by(|a, b| {
+            parse_numeric(a)
+                .unwrap()
+                .total_cmp(&parse_numeric(b).unwrap())
+        });
     } else {
         let collator = Collator::try_new(Default::default(), Default::default())
             .expect("built-in root collation data");

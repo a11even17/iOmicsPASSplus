@@ -8,7 +8,6 @@ use csv::StringRecord;
 use crate::Config;
 use crate::output::{Num, write_file};
 use crate::stats::{NA, mean};
-use crate::table::number;
 
 pub struct Samples {
     pub ids: Vec<String>,
@@ -88,7 +87,7 @@ impl Samples {
                 let mut values = vec![1.; self.labels.len()];
                 let mut present = false;
                 for &(j, class) in &cols {
-                    let x = number(&row[j])?;
+                    let x = cfg.number(&row[j])?;
                     present |= !x.is_nan() && x != NA;
                     if let Some(g) = class {
                         values[g] = if x.is_nan() { NA } else { x };
@@ -207,7 +206,7 @@ impl Assay {
             counts.fill(0);
             let mut missing = false;
             for &(s, j) in &columns {
-                let x = number(&row[j]).with_context(|| {
+                let x = cfg.number(&row[j]).with_context(|| {
                     format!(
                         "{}: feature {name}, sample {}",
                         path.display(),

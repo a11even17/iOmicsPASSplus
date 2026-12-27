@@ -15,6 +15,17 @@ use data::{Assay, Feature, Samples};
 use graph::Graph;
 
 impl Config {
+    fn number(&self, value: &str) -> Result<f64> {
+        // the old executable reads its own files with atof, rcpp gets parsed doubles from read.delim
+        if self.legacy && !matches!(value.trim(), "" | "NA") {
+            return value
+                .trim()
+                .parse()
+                .with_context(|| format!("invalid numeric value {value:?}"));
+        }
+        crate::table::number(value)
+    }
+
     fn input_table(&self, path: &Path, labels: usize) -> Result<Table> {
         if self.legacy {
             Table::open(path)
