@@ -1,11 +1,13 @@
 mod cholesky;
+mod dqds;
 mod householder;
+mod mrrr;
 mod sterf;
 mod tridiagonal;
 
 use super::{Dense, glasso};
 use anyhow::{Context, Result, ensure};
-use nalgebra::linalg::{SVD, SymmetricEigen};
+use nalgebra::linalg::SVD;
 
 pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
     let decomp = SVD::try_new(a.clone(), false, true, f64::EPSILON * 5., 10000)
@@ -17,14 +19,32 @@ pub(in crate::network) fn svd(a: &Dense) -> Result<(Vec<f64>, Dense)> {
 }
 
 pub(super) fn eigen(a: &Dense) -> Result<(Vec<f64>, Dense)> {
-    let eig = SymmetricEigen::try_new(a.clone(), f64::EPSILON, 10000)
-        .context("covariance eigendecomposition did not converge")?;
-    let mut order: Vec<_> = (0..a.nrows()).collect();
-    order.sort_by(|&i, &j| eig.eigenvalues[j].total_cmp(&eig.eigenvalues[i]));
-    Ok((
-        order.iter().map(|&i| eig.eigenvalues[i]).collect(),
-        eig.eigenvectors.select_columns(&order),
-    ))
+    ensure!(
+        a.is_square() && !a.is_empty(),
+        "expected a nonempty square matrix"
+    );
+    let n = a.nrows();
+    if n == 1 {
+        return Ok((vec![a[(0, 0)]], Dense::identity(1, 1)));
+    }
+    let t = tridiagonal::reduce(a.clone());
+    let (mut values, mut vectors) = mrrr::eigen(&t.d, &t.e)?;
+    let panel = householder::Panel {
+        v: &t.a,
+        offset: 1,
+        rowwise: false,
+    };
+    panel.backtransform(&t.tau, &mut vectors, 31 * n);
+    if t.scale != 1. {
+        for v in &mut values {
+            *v *= 1. / t.scale;
+        }
+    }
+    values.reverse();
+    for i in 0..n / 2 {
+        vectors.swap_columns(i, n - 1 - i);
+    }
+    Ok((values, vectors))
 }
 
 pub(super) fn is_spd(a: &Dense) -> bool {
@@ -40,13 +60,11 @@ pub(super) fn minimum(a: &Dense) -> Result<f64> {
         return Ok(a[(0, 0)]);
     }
     let tridiagonal::Tridiagonal {
-        a,
-        tau,
         mut d,
         mut e,
         scale,
+        ..
     } = tridiagonal::reduce(a.clone());
-    drop((a, tau));
     sterf::values(&mut d, &mut e)?;
     Ok(d.into_iter().fold(f64::INFINITY, f64::min) * (1. / scale))
 }
@@ -111,6 +129,39 @@ mod tests {
             (92, -1.9987311900751754e-12),
         ] {
             assert_eq!(minimum(&gram(n)).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn vectors_match_r_through_repeated_roots_and_blocked_qr() {
+        for (n, first, last, x, y) in [
+            (
+                2,
+                268.13627921806693,
+                47.863720781933075,
+                -0.5682839294799463,
+                -0.5682839294799463,
+            ),
+            (
+                12,
+                706.3016094663022,
+                -8.809242721964563e-14,
+                0.1939148671684581,
+                0.27241014516631995,
+            ),
+            (
+                151,
+                6375.673872950124,
+                -4.58284846385616e-12,
+                0.08046904942667575,
+                -0.055907205357165306,
+            ),
+        ] {
+            let (d, v) = eigen(&gram(n)).unwrap();
+            assert_eq!(
+                (d[0], d[n - 1], v[(0, 0)], v[(n - 1, n - 1)]),
+                (first, last, x, y)
+            );
         }
     }
 
