@@ -58,6 +58,17 @@ pub fn log_likelihood(precision: &Dense, test: &Dense, correlation: bool) -> Res
 }
 
 pub(super) fn overlaps(names: &[String], a: &Dense, b: &Dense) -> usize {
+    // when names are unique the lower triangles already line up one to one
+    let mut seen = HashSet::with_capacity(names.len());
+    if names.iter().all(|name| seen.insert(name)) {
+        let mut count = 0;
+        for j in 0..names.len() {
+            for i in j + 1..names.len() {
+                count += usize::from(a[(i, j)] != 0. && b[(i, j)] != 0.);
+            }
+        }
+        return count;
+    }
     // checkOverlaps compares the exported feature names, which can repeat across layers
     let mut pairs = HashSet::new();
     let key = |i: usize, j: usize| {
@@ -80,4 +91,26 @@ pub(super) fn overlaps(names: &[String], a: &Dense, b: &Dense) -> usize {
         }
     }
     common
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlap_counts_names_only_once_across_layers() {
+        let mut a = Dense::zeros(4, 4);
+        let mut b = Dense::zeros(4, 4);
+        a[(1, 0)] = -1.;
+        a[(3, 2)] = 1.;
+        b[(2, 0)] = 1.;
+        let mut names = ["a", "b", "c", "d"].map(str::to_owned);
+        assert_eq!(overlaps(&names, &a, &b), 0);
+        names[2] = "b".into();
+        names[3] = "a".into();
+        assert_eq!(overlaps(&names, &a, &b), 1);
+        b[(1, 0)] = 1.;
+        b[(3, 2)] = 1.;
+        assert_eq!(overlaps(&names, &a, &b), 1);
+    }
 }

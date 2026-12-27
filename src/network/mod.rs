@@ -167,28 +167,28 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
     } else {
         None
     };
-    let corrected;
-    let s = if opts.correlation {
-        &raw
+    let corrected = if opts.correlation {
+        None
     } else {
-        corrected = linear::corrected(&raw, false)?;
-        &corrected
+        linear::correction(&raw, false)?
     };
+    let s = corrected.as_ref().unwrap_or(&raw);
     let (result, hit_limit) = if let Some(lambda) = opts.lambda {
-        let fit = glasso::path(s, &[lambda], |_, _| {})?;
-        let partial = partial_correlation(&fit.precision);
-        tables::matrix(
-            &dir.join("glasso_estimated_icov.txt"),
-            &data,
-            &fit.precision,
-        )?;
+        // a fixed fit has no next penalty to warm start, release its covariance before fusion
+        let glasso::Fit {
+            precision,
+            hit_limit,
+            ..
+        } = glasso::path(s, &[lambda], |_, _| {})?;
+        let partial = partial_correlation(&precision);
+        tables::matrix(&dir.join("glasso_estimated_icov.txt"), &data, &precision)?;
         tables::matrix(&dir.join("PartialCorrelation_icov.txt"), &data, &partial)?;
         tables::combined(&dir.join("Combined_data.txt"), &data)?;
         let edges = tables::network(
             &dir.join("Estimated_Network_glasso.txt"),
             inputs,
             &data,
-            &fit.precision,
+            &precision,
             &partial,
             true,
         )?;
@@ -207,7 +207,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                     &reports.path(dir, "Plots_Hybridmethod", "png"),
                     &raw,
                     s,
-                    &fit.precision,
+                    &precision,
                     Some((&prior, &fused, &adjacency)),
                 )?;
             }
@@ -219,7 +219,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                 &raw,
                 false,
             )?;
-            let overlap = metrics::overlaps(&data.names, &fit.precision, &adjacency);
+            let overlap = metrics::overlaps(&data.names, &precision, &adjacency);
             (Some(fused_edges), Some(overlap))
         } else {
             if let Some(map) = &heatmap {
@@ -227,7 +227,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                     &reports.path(dir, "Plots_glasso", "png"),
                     &raw,
                     s,
-                    &fit.precision,
+                    &precision,
                     None,
                 )?;
             }
@@ -239,7 +239,7 @@ pub fn infer(inputs: &[Layer], output: &Path, opts: &NetworkOptions) -> Result<S
                 fused_edges,
                 overlap,
             },
-            fit.hit_limit,
+            hit_limit,
         )
     } else {
         let (scores, limit) = calibrate::calibrate(&data.values, &raw, s, opts)?;

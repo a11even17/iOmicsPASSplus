@@ -106,8 +106,10 @@ fn fold(data: &Dense, opts: &NetworkOptions, grid: &[f64], k: usize) -> Result<(
         }
     }
     let mut s = covariance(&data.select_rows(&train), opts.correlation)?;
-    if !opts.correlation {
-        s = linear::corrected(&s, true)?;
+    if !opts.correlation
+        && let Some(corrected) = linear::correction(&s, true)?
+    {
+        s = corrected;
     }
     let mut scores = vec![0.; grid.len()];
     let mut hit_limit = false;

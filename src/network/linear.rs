@@ -22,20 +22,21 @@ fn reconstruct(v: &Dense, diagonal: &[f64]) -> Dense {
     result
 }
 
-pub(super) fn corrected(a: &Dense, training: bool) -> Result<Dense> {
+// keep the existing covariance when no correction is needed
+pub(super) fn correction(a: &Dense, training: bool) -> Result<Option<Dense>> {
     #[cfg(not(feature = "reference-lapack"))]
     if is_spd(a) {
-        return Ok(a.clone());
+        return Ok(None);
     }
     #[cfg(feature = "reference-lapack")]
     if minimum(a)? >= 0. {
-        return Ok(a.clone());
+        return Ok(None);
     }
     #[cfg(not(feature = "reference-lapack"))]
     let (values, vectors) = eigen(a)?;
     #[cfg(not(feature = "reference-lapack"))]
     if values.iter().all(|&v| v >= 0.) {
-        return Ok(a.clone());
+        return Ok(None);
     }
     if !training {
         #[cfg(feature = "reference-lapack")]
@@ -46,7 +47,7 @@ pub(super) fn corrected(a: &Dense, training: bool) -> Result<Dense> {
         let tau: Vec<_> = values.iter().map(|x| (delta - x).max(0.)).collect();
         let mut result = a + reconstruct(&vectors, &tau);
         glasso::symmetrize(&mut result);
-        return Ok(result);
+        return Ok(Some(result));
     }
 
     // pracma uses the polar factor inside each training fold
@@ -55,7 +56,7 @@ pub(super) fn corrected(a: &Dense, training: bool) -> Result<Dense> {
     glasso::symmetrize(&mut result);
     for step in 1..=100 {
         if is_spd(&result) {
-            return Ok(result);
+            return Ok(Some(result));
         }
         let min = minimum(&result)?;
         let eps = if min.abs() < f64::MIN_POSITIVE {

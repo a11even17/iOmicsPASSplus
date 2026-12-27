@@ -92,4 +92,11 @@ if (large) {
   check("singular-calibration",list(Protein=x[1:60,],miRNA=y[1:30,]),lambda = NULL)
   check("tulip-covariance",list(Protein=x,miRNA=y))
   check("tulip-calibration",list(Protein=x,miRNA=y),lambda = NULL)
+  # use the same layer codes as the discovery input files
+  edges <- function(file, second) {
+    tab <- read.delim(file.path(work, "iOmicsPASS/inputFiles", file))
+    data.frame(a = tab[[1]], b = tab[[2]], sign = tab[[3]], aa = "X", bb = second)
+  }
+  both <- rbind(edges("network_Within.txt", "X"), edges("network_Between.txt", "Y"))
+  check("tulip-hybrid",list(Protein=x,miRNA=y),network = both)
 }

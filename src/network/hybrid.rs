@@ -63,28 +63,36 @@ pub(super) fn read_prior(path: &Path, data: &Data) -> Result<Dense> {
     Ok(prior)
 }
 
-fn product(a: &Dense, b: &Dense) -> Dense {
-    let n = a.nrows();
-    let mut result = Dense::zeros(n, n);
-    for (mut dst, col) in result.column_iter_mut().zip(b.column_iter()) {
-        for (k, &x) in col.iter().enumerate() {
-            if x != 0. {
-                add_scaled(dst.as_mut_slice(), a.column(k).as_slice(), x);
-            }
+fn multiply(a: &Dense, col: &[f64], dst: &mut [f64]) {
+    dst.fill(0.);
+    for (k, &x) in col.iter().enumerate() {
+        if x != 0. {
+            add_scaled(dst, a.column(k).as_slice(), x);
         }
     }
-    result
 }
 
 pub(super) fn fuse(covariance: &Dense, partial: &Dense, prior: &Dense) -> Dense {
     let n = prior.nrows();
-    let w = Dense::from_fn(n, n, |i, j| {
+    let weight = |i, j| {
         let a = if i == j { 0 } else { sign(partial[(i, j)]) };
         0.5 * (a as f64 + prior[(i, j)])
-    });
-    let b = Dense::from_fn(n, n, |i, j| sign(w[(i, j)]) as f64 * covariance[(i, j)]);
-    // b is symmetric, so the second product uses the same sparse columns
-    let mut score = product(&product(&b, &w), &b);
+    };
+    let b = Dense::from_fn(n, n, |i, j| sign(weight(i, j)) as f64 * covariance[(i, j)]);
+    let mut bw = Dense::zeros(n, n);
+    let mut work = vec![0.; n];
+    for (j, mut column) in bw.column_iter_mut().enumerate() {
+        for (i, x) in work.iter_mut().enumerate() {
+            *x = weight(i, j);
+        }
+        multiply(&b, &work, column.as_mut_slice());
+    }
+    // b is symmetric so each column can be replaced by its score as soon as it's read
+    let mut score = b;
+    for mut column in score.column_iter_mut() {
+        multiply(&bw, column.as_slice(), &mut work);
+        column.as_mut_slice().copy_from_slice(&work);
+    }
     let scale = score.amax();
     if scale == 0. {
         return prior.clone();
@@ -94,7 +102,7 @@ pub(super) fn fuse(covariance: &Dense, partial: &Dense, prior: &Dense) -> Dense 
             let key = (i, j);
             let prior_only = (i == j || partial[key] == 0.) && prior[key] != 0.;
             let magnitude = score[key].abs() / scale;
-            let signed = magnitude * sign(w[key]) as f64;
+            let signed = magnitude * sign(weight(i, j)) as f64;
             score[key] = prior[key] + if prior_only { -signed } else { signed };
         }
     }
