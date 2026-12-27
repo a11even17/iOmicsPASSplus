@@ -262,17 +262,18 @@ impl Assay {
 
     pub fn intersect_z(&self, z: &Assay, features: &[Feature]) -> Vec<usize> {
         // the original intersection reads at most as many z rows as the target contains
-        let mut names: Vec<_> = z
-            .order
-            .iter()
-            .take(self.order.len())
-            .map(|&i| &features[i].name)
-            .collect();
-        names.sort_unstable();
-        names
-            .into_iter()
-            .filter_map(|name| self.by_name.get(name).copied())
-            .collect()
+        let mut target = self.order.clone();
+        let mut other = z.order[..z.order.len().min(target.len())].to_vec();
+        target.sort_unstable_by_key(|&i| &features[i].name);
+        other.sort_unstable_by_key(|&i| &features[i].name);
+        // set_intersection consumes a matching row from both sides, including duplicates
+        let mut remaining = other.into_iter().peekable();
+        target.retain(|&i| {
+            let name = &features[i].name;
+            while remaining.next_if(|&j| &features[j].name < name).is_some() {}
+            remaining.next_if(|&j| &features[j].name == name).is_some()
+        });
+        target
     }
 
     pub fn transform(&self, features: &mut [Feature], samples: &Samples, dir: &Path) -> Result<()> {

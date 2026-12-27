@@ -38,12 +38,15 @@ fn hypergeo(population: usize, marked: usize, draws: usize, hits: usize) -> f64 
         }
     }
     term = 1.;
+    let mut extend = true;
     for i in mode..high {
         term *= (draws - i) as f64 * (marked - i) as f64
             / ((i + 1) as f64 * (population + i + 1 - marked - draws) as f64);
         total += term;
-        if i + 1 >= hits {
+        if i + 1 >= hits && extend {
             tail += term;
+            // boost stops the upper tail on the first normalized mass below epsilon, even if that's the first hit
+            extend = hits <= mode || term > total * f64::EPSILON;
         }
         if term < f64::EPSILON {
             break;
@@ -195,5 +198,17 @@ mod tests {
         assert!((hypergeo(10, 4, 3, 2) - 40. / 120.).abs() < 1e-14);
         assert!((hypergeo(10, 4, 3, 3) - 4. / 120.).abs() < 1e-14);
         assert_eq!(hypergeo(1000000, 10, 10, 10), 0.);
+    }
+
+    #[test]
+    fn tiny_enrichment_tails_match_the_boost_cdf() {
+        for (n, marked, draws, hits, expected) in [
+            (3322, 382, 1141, 194, "1.51545e-12"),
+            (5060, 441, 1691, 228, "0"),
+            (3476, 353, 2236, 293, "2.22045e-16"),
+            (5060, 306, 3750, 272, "3.73942e-11"),
+        ] {
+            assert_eq!(Num(hypergeo(n, marked, draws, hits)).to_string(), expected);
+        }
     }
 }

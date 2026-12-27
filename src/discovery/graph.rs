@@ -31,9 +31,34 @@ pub struct Links {
     pub within: Vec<usize>,
 }
 
+type EdgeIndex = HashMap<(usize, usize), usize>;
+
+impl Links {
+    fn is_empty(&self) -> bool {
+        self.between.is_empty() && self.within.is_empty()
+    }
+
+    fn resolve(&mut self, i: usize, adjacent: &Self, index: &EdgeIndex) {
+        self.between.clear();
+        self.within.clear();
+        self.between
+            .extend(adjacent.between.iter().filter_map(|&j| index.get(&(i, j))));
+        // y nodes keep their incoming edges in the second set, including the edge being scored
+        self.within.extend(
+            adjacent
+                .within
+                .iter()
+                .filter_map(|&j| index.get(&(i, j)).or_else(|| index.get(&(j, i)))),
+        );
+        self.between.sort_unstable();
+        self.within.sort_unstable();
+    }
+}
+
 pub struct Graph {
     pub edges: Vec<Edge>,
-    pub links: Vec<Links>,
+    links: Vec<Links>,
+    partial: Option<(Vec<Links>, EdgeIndex)>,
 }
 
 fn read_edges(
@@ -89,6 +114,18 @@ fn read_edges(
 }
 
 impl Graph {
+    pub fn endpoints<'a>(&'a self, e: &Edge, scratch: &'a mut Links) -> (&'a Links, &'a Links) {
+        let left = &self.links[e.a];
+        if let Some((adjacent, index)) = &self.partial
+            && adjacent[e.b].is_empty()
+        {
+            // fillPAMmap2 reuses the first node's neighbors if the second node dropped out of the z intersection
+            scratch.resolve(e.b, &adjacent[e.a], index);
+            return (left, scratch);
+        }
+        (left, &self.links[e.b])
+    }
+
     pub fn read(cfg: &Config, assays: &mut [Assay], rows: &[Feature], dir: &Path) -> Result<Self> {
         let mut all = BTreeMap::new();
         if let Some(path) = &cfg.within {
@@ -154,7 +191,7 @@ impl Graph {
             }
         }
         let mut nodes: Vec<_> = (0..rows.len())
-            .filter(|&i| !neighbors[i].between.is_empty() || !neighbors[i].within.is_empty())
+            .filter(|&i| !neighbors[i].is_empty())
             .collect();
         nodes.sort_unstable_by_key(|&i| &rows[i].tag);
         let mut links: Vec<_> = (0..rows.len()).map(|_| Links::default()).collect();
@@ -176,22 +213,16 @@ impl Graph {
                 }
                 writeln!(out, "\t{}", adjacent.between.len() + adjacent.within.len())?;
 
-                // a y node's incoming edges go in the second set, including the edge being scored
-                let entry = &mut links[i];
-                entry
-                    .between
-                    .extend(adjacent.between.iter().filter_map(|&j| index.get(&(i, j))));
-                entry.within.extend(
-                    adjacent
-                        .within
-                        .iter()
-                        .filter_map(|&j| index.get(&(i, j)).or_else(|| index.get(&(j, i)))),
-                );
-                entry.between.sort_unstable();
-                entry.within.sort_unstable();
+                links[i].resolve(i, adjacent, &index);
             }
             Ok(())
         })?;
-        Ok(Self { edges, links })
+        let partial = (cfg.analyze_z && edges.iter().any(|e| neighbors[e.b].is_empty()))
+            .then_some((neighbors, index));
+        Ok(Self {
+            edges,
+            links,
+            partial,
+        })
     }
 }

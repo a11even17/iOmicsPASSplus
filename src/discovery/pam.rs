@@ -137,11 +137,11 @@ impl Prepared {
         }
 
         let mut adjusted = vec![0.; raw.len()];
-        let smooth = |scratch: &mut Vec<usize>, (i, row): (usize, &mut [f64])| {
+        let smooth = |(merged, inherited): &mut (Vec<usize>, Links),
+                      (i, row): (usize, &mut [f64])| {
             let edge = &edges[i];
-            let left = &self.graph.links[edge.a];
-            let right = &self.graph.links[edge.b];
-            let neighbors = merge(left, right, scratch);
+            let (left, right) = self.graph.endpoints(edge, inherited);
+            let neighbors = merge(left, right, merged);
             for (g, d) in row.iter_mut().enumerate() {
                 *d = adjust(raw[i * classes + g], neighbors, |j| raw[j * classes + g]);
             }
@@ -151,9 +151,9 @@ impl Prepared {
                 .par_chunks_mut(classes)
                 .enumerate()
                 .with_min_len(512)
-                .for_each_init(Vec::new, smooth);
+                .for_each_init(Default::default, smooth);
         } else {
-            let mut scratch = Vec::new();
+            let mut scratch = Default::default();
             for item in adjusted.chunks_mut(classes).enumerate() {
                 smooth(&mut scratch, item);
             }

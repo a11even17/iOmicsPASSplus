@@ -77,6 +77,37 @@ fn failed_analysis_leaves_existing_tables_alone() {
 }
 
 #[test]
+fn a_partial_z_intersection_preserves_the_original_background() {
+    let work = tempdir().unwrap();
+    let mut cfg = Config::read(Path::new(INPUT)).unwrap();
+    let z = work.path().join("z.tsv");
+    let x = fs::read_to_string(&cfg.x).unwrap();
+    fs::write(&z, x.replace("\nG\t", "\nB\t")).unwrap();
+    cfg.z = Some(z);
+    cfg.analyze_z = true;
+    cfg.log[2] = true;
+    cfg.normalize_by = 'X';
+    cfg.impute = false;
+    cfg.cross_validate = false;
+    let out = work.path().join("results");
+    let summary = discovery::run(&cfg, &out, RunOptions::default()).unwrap();
+    assert_eq!((summary.edges, summary.selected), (21, 16));
+    let transformed = fs::read_to_string(out.join("Ztransform_dataX.txt")).unwrap();
+    let names: Vec<_> = transformed
+        .lines()
+        .skip(1)
+        .map(|s| s.split_once("...").unwrap().0)
+        .collect();
+    assert_eq!(names, ["B", "C", "D", "E", "F", "ID0"]);
+    let parameters = fs::read_to_string(out.join("PredictiveEdges_Parameters.txt")).unwrap();
+    assert!(
+        parameters.lines().any(
+            |line| line == "B\tG\tWITHIN\t-1\t0.990907\t0.977399\t-2.64567\t-2.86591\t-2.64567"
+        )
+    );
+}
+
+#[test]
 fn missing_y_column_affects_direction_but_stays_out_of_the_fit() {
     let work = tempdir().unwrap();
     let input = |name: &str, contents: &str| {

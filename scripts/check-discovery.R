@@ -64,6 +64,10 @@ for (side in c("X","Y")) {
     "ANALYZE_Y = true","ANALYZE_Z = true","LOG_TRANSFORM_Y = true","LOG_TRANSFORM_Z = true",
     paste("NORMALIZE_ZBY =",side)))
 }
+z <- file.path(work, "partial-z.tsv")
+writeLines(sub("^G\t", "B\t", readLines("tests/fixtures/discovery/x.tsv")), z)
+save_case("partial-z", c(sub("^(CROSS_VALIDATION|KNN_IMPUTE) = true","\\1 = false",params),
+    paste("DATA_Z =",z),"ANALYZE_Z = true","LOG_TRANSFORM_Z = true","NORMALIZE_ZBY = X"))
 
 compare <- function(tag) {
   setwd(work)
@@ -80,7 +84,7 @@ compare <- function(tag) {
   }
   cat(sprintf("%s median over %d, Rcpp %.4f s, Rust %.4f s\n", tag,repeats,median(timings[,1]),median(timings[,2])))
 }
-for (tag in c("x","xy","cv","small","raw","fallback","zX","zY")) compare(tag)
+for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z")) compare(tag)
 
 if (stress) {
   source("scripts/discovery-cases.R")
