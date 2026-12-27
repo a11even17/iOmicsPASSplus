@@ -43,6 +43,7 @@ Use tab-separated text with a header and UTF-8 names. Use `NA` or an empty numer
 
 | R entry point | Rust command | Result |
 | --- | --- | --- |
+| `INSTALL.iOmicsPASS` | `init [DIR]` | Create the analysis directories, Cargo handles compilation |
 | `createInputParam` | `params FILE` | A parameter file for discovery |
 | `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
 | Saved results in the app | `summarize INPUT OUT` | Filtered edges, top nodes, top edges and confusion counts |
@@ -60,7 +61,7 @@ Use `iomicspass COMMAND --help` for flags. Set `RAYON_NUM_THREADS` to limit para
 - `--within` takes two X features and a direction of `1` or `-1` per row. For cross-layer edges supply `--y` and `--between`, with X first and Y second. Only edges consistent with the observed direction survive. For a third matrix supply `--z` and `--normalize-by X` or `--normalize-by Y`.
 - `--log` and `--standardize` each accept one boolean or comma-separated flags in X,Y,Z order. Discovery uses base-2 logs. Filtering uses `--min-obs` and `--min-prop` within each group. `--impute`, `--k` and `--block-size` control the legacy KNN path.
 - `--pathway` enables enrichment. Its columns are feature, pathway ID and annotation. Set `--bg-prop`, `--min-bg-size` and `--min-sig-size` to filter pathways. `--prior` takes an ID column followed by one probability column per class.
-- `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. The default output directory is `iOmicsPASS/Output`.
+- `params` follows the parameter generator's defaults, including five folds. `run` uses the Rcpp wrapper's defaults for omitted keys in existing files. The older `iomicspass FILE OUT` invocation also works. Use `run --legacy` to match the old standalone binary. It defaults to log transforms, takes the last repeated parameter, recognizes `Z_TRANSFORM_X` instead of `ZTRANS_X` (likewise Y and Z), intersects X and Z before reading within-layer edges, and writes imputed data when available. `params --legacy` writes the corresponding keys and plain integer counts. The default output directory is `iOmicsPASS/Output`.
 - Discovery evaluates 30 thresholds and uses the first minimum unless `MIN_THRES` is set. `--no-cv` on `params` requires `--min-thres`. With CV enabled, `run` prints its shuffle seed. Supply `--seed` to reproduce it. `--dump-imputed` requests the legacy imputation tables. `--plot-cv` writes the compact report. Use `plot-cv` for the longer labels or `plot-cv --compact` to regenerate the compact version. Give `plot-cv` a `.png` or `.jpg` path for the 200 dpi image report. On image reports, `--min-thres` marks a fitted value and `--threshold` marks a second selected value.
 - The main tables are `EdgesSelected_minThres.txt`, `AttributesTable.txt`, `SampleClass_Probabilities.txt` and `PredictiveEdges_Parameters.txt`. Enrichment writes up and down tables per class. See the [seeded output fixture](tests/fixtures/discovery/expected) for the complete set.
 
@@ -121,11 +122,11 @@ Several details matter for reproducing the original behavior.
 
 `cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
 
-The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The scripts compare table bytes and report the first changed cell in each file.
+The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The scripts compare table bytes and report the first changed cell in each file.
 
 ```sh
 cargo build --release --locked
-Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress
+Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress --legacy
 Rscript scripts/check-models.R target/release/iomicspass
 Rscript scripts/check-enrichment.R target/release/iomicspass --large
 Rscript scripts/check-summary.R target/release/iomicspass

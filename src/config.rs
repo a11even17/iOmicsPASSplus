@@ -11,6 +11,8 @@ const MIN_THRES_SENTINEL: f64 = 1e6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    // the original standalone executable and the rcpp wrapper have different input rules
+    pub legacy: bool,
     pub x: PathBuf,
     pub phenotype: PathBuf,
     pub y: Option<PathBuf>,
@@ -44,6 +46,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            legacy: false,
             x: PathBuf::new(),
             phenotype: PathBuf::new(),
             y: None,
@@ -76,9 +79,21 @@ impl Default for Config {
 
 impl Config {
     pub fn read(path: &Path) -> Result<Self> {
+        Self::read_options(path, false)
+    }
+
+    pub fn read_legacy(path: &Path) -> Result<Self> {
+        Self::read_options(path, true)
+    }
+
+    fn read_options(path: &Path, legacy: bool) -> Result<Self> {
         let content = fs::read_to_string(path)
             .with_context(|| format!("failed to read config '{}'", path.display()))?;
-        let mut cfg = Self::default();
+        let mut cfg = Self {
+            legacy,
+            log: [legacy; 3],
+            ..Self::default()
+        };
         let mut seen = HashSet::new();
 
         for (idx, raw) in content.lines().enumerate() {
@@ -104,12 +119,17 @@ impl Config {
             }
 
             // named lookups in r take the first matching entry
-            if !seen.insert(key) {
+            if !legacy && !seen.insert(key) {
+                continue;
+            }
+            // the binary only reads Z_TRANSFORM, so a ZTRANS flag leaves its default in place
+            if legacy && matches!(key, "ZTRANS_X" | "ZTRANS_Y" | "ZTRANS_Z") {
                 continue;
             }
             if !cfg
                 .apply(key, val)
                 .with_context(|| format!("{}:{line_no}: invalid value for {key}", path.display()))?
+                && !legacy
             {
                 bail!("{}:{line_no}: unknown parameter '{key}'", path.display());
             }
@@ -124,9 +144,21 @@ impl Config {
     pub fn write(&self, path: &Path) -> Result<()> {
         self.validate()?;
         let mut out = String::new();
+        let flags = if self.legacy {
+            ["Z_TRANSFORM_X", "Z_TRANSFORM_Y", "Z_TRANSFORM_Z"]
+        } else {
+            ["ZTRANS_X", "ZTRANS_Y", "ZTRANS_Z"]
+        };
+        let count = |n: usize| {
+            if self.legacy {
+                n.to_string()
+            } else {
+                RNum(n as f64).to_string()
+            }
+        };
 
         push_path(&mut out, "DATA_X", &self.x)?;
-        push_kv(&mut out, "ZTRANS_X", self.standardize[0]);
+        push_kv(&mut out, flags[0], self.standardize[0]);
         push_kv(&mut out, "LOG_TRANSFORM_X", self.log[0]);
         push_path(&mut out, "SUBTYPE_FILE", &self.phenotype)?;
 
@@ -137,12 +169,12 @@ impl Config {
         }
         if let Some(y) = &self.y {
             push_path(&mut out, "DATA_Y", y)?;
-            push_kv(&mut out, "ZTRANS_Y", self.standardize[1]);
+            push_kv(&mut out, flags[1], self.standardize[1]);
             push_kv(&mut out, "LOG_TRANSFORM_Y", self.log[1]);
         }
         if let Some(z) = &self.z {
             push_path(&mut out, "DATA_Z", z)?;
-            push_kv(&mut out, "ZTRANS_Z", self.standardize[2]);
+            push_kv(&mut out, flags[2], self.standardize[2]);
             push_kv(&mut out, "LOG_TRANSFORM_Z", self.log[2]);
         }
         if let Some(within) = &self.within {
@@ -156,14 +188,14 @@ impl Config {
         }
 
         push_kv(&mut out, "KNN_IMPUTE", self.impute);
-        push_kv(&mut out, "KNN_K", RNum(self.k as f64));
-        push_kv(&mut out, "MAX_BLOCKSIZE", RNum(self.block_size as f64));
+        push_kv(&mut out, "KNN_K", count(self.k));
+        push_kv(&mut out, "MAX_BLOCKSIZE", count(self.block_size));
         push_kv(&mut out, "CROSS_VALIDATION", self.cross_validate);
-        push_kv(&mut out, "CV_FOLD", RNum(self.folds as f64));
+        push_kv(&mut out, "CV_FOLD", count(self.folds));
         push_kv(&mut out, "BACKGROUND_PROP", RNum(self.bg_prop));
         push_kv(&mut out, "ENRICHMENT", self.enrichment);
-        push_kv(&mut out, "MINBG_SIZE", RNum(self.min_bg_size as f64));
-        push_kv(&mut out, "MINSIG_SIZE", RNum(self.min_sig_size as f64));
+        push_kv(&mut out, "MINBG_SIZE", count(self.min_bg_size));
+        push_kv(&mut out, "MINSIG_SIZE", count(self.min_sig_size));
         push_kv(&mut out, "ANALYZE_Y", self.analyze_y);
         push_kv(&mut out, "ANALYZE_Z", self.analyze_z);
         push_kv(&mut out, "USE_PRIOR", self.use_prior);
@@ -177,7 +209,7 @@ impl Config {
             push_kv(&mut out, "MIN_THRES", RNum(min_thres));
         }
         push_kv(&mut out, "MIN_PROP", RNum(self.min_prop));
-        push_kv(&mut out, "MIN_OBS", RNum(self.min_obs as f64));
+        push_kv(&mut out, "MIN_OBS", count(self.min_obs));
 
         fs::write(path, out).with_context(|| format!("failed to write config '{}'", path.display()))
     }
@@ -265,6 +297,15 @@ impl Config {
 
     // returns false for unknown keys so read can report them directly
     fn apply(&mut self, key: &str, val: &str) -> Result<bool> {
+        // stoi stops at the first non-digit, including the exponent in scientific notation
+        let count = |s: &str| {
+            if self.legacy {
+                let s = s.strip_prefix('+').unwrap_or(s);
+                parse_usize(&s[..s.bytes().take_while(u8::is_ascii_digit).count()])
+            } else {
+                parse_usize(s)
+            }
+        };
         match key {
             "DATA_X" => self.x = parse_path(val)?,
             "SUBTYPE_FILE" => self.phenotype = parse_path(val)?,
@@ -287,16 +328,17 @@ impl Config {
             "CROSS_VALIDATION" => self.cross_validate = parse_bool(val)?,
             "ENRICHMENT" => self.enrichment = parse_bool(val)?,
             "USE_PRIOR" => self.use_prior = parse_bool(val)?,
-            "KNN_K" => self.k = parse_usize(val)?,
-            "MAX_BLOCKSIZE" => self.block_size = parse_usize(val)?,
-            "CV_FOLD" => self.folds = parse_usize(val)?,
-            "MINBG_SIZE" => self.min_bg_size = parse_usize(val)?,
-            "MINSIG_SIZE" => self.min_sig_size = parse_usize(val)?,
-            "MIN_OBS" => self.min_obs = parse_usize(val)?,
+            "KNN_K" => self.k = count(val)?,
+            "MAX_BLOCKSIZE" => self.block_size = count(val)?,
+            "CV_FOLD" => self.folds = count(val)?,
+            "MINBG_SIZE" => self.min_bg_size = count(val)?,
+            "MINSIG_SIZE" => self.min_sig_size = count(val)?,
+            "MIN_OBS" => self.min_obs = count(val)?,
             "MIN_THRES" => {
                 let t = parse_f64(val)?;
                 self.min_thres = (t != MIN_THRES_SENTINEL).then_some(t);
             }
+            "BACKGROUND_PROP" if self.legacy => self.bg_prop = f64::from(val.parse::<f32>()?),
             "BACKGROUND_PROP" => self.bg_prop = parse_f64(val)?,
             "MIN_PROP" => self.min_prop = parse_f64(val)?,
             "NORMALIZE_ZBY" => self.normalize_by = parse_normalize_by(val)?,

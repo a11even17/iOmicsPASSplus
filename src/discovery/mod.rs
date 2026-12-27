@@ -95,7 +95,7 @@ pub fn run(cfg: &Config, output: &Path, options: RunOptions) -> Result<Summary> 
     // stage the tables together so bad input can't overwrite a previous analysis
     let stage = tempfile::tempdir_in(output)?;
     let dir = stage.path();
-    let data = prepare(cfg, dir, options.dump_imputed)?;
+    let data = prepare(cfg, dir, options.dump_imputed || cfg.legacy)?;
     data.write_expression(dir)?;
     let fit = data.fit(&data.samples.groups)?;
     let mut seed = None;

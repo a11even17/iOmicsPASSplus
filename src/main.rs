@@ -20,6 +20,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// create the original analysis directories
+    Init {
+        #[arg(default_value = ".")]
+        directory: PathBuf,
+    },
     /// plot cross-validation results from CVerrors.txt
     PlotCv {
         input: PathBuf,
@@ -60,6 +65,9 @@ enum Command {
         params: PathBuf,
         #[arg(default_value = "iOmicsPASS/Output")]
         output: PathBuf,
+        /// follow the old standalone input rules and write imputedData tables
+        #[arg(long)]
+        legacy: bool,
         /// reproduce the stratified cross-validation shuffle
         #[arg(long)]
         seed: Option<u32>,
@@ -103,6 +111,9 @@ enum Command {
 #[derive(Args)]
 struct Params {
     output: PathBuf,
+    /// use the older Z_TRANSFORM keys and plain integer counts
+    #[arg(long)]
+    legacy: bool,
     #[arg(long)]
     x: PathBuf,
     #[arg(long)]
@@ -164,6 +175,7 @@ fn flags(values: &[bool]) -> Result<[bool; 3]> {
 impl Params {
     fn write(self) -> Result<()> {
         let cfg = Config {
+            legacy: self.legacy,
             analyze_y: self.y.is_some(),
             analyze_z: self.z.is_some(),
             use_prior: self.prior.is_some(),
@@ -203,6 +215,7 @@ fn main() -> Result<()> {
         && !matches!(
             name,
             "run"
+                | "init"
                 | "params"
                 | "predict"
                 | "prior"
@@ -217,6 +230,7 @@ fn main() -> Result<()> {
         args.insert(1, "run".into());
     }
     match Cli::parse_from(args).command {
+        Command::Init { directory } => iomicspass::init(&directory),
         Command::PlotCv {
             input,
             output,
@@ -332,9 +346,14 @@ fn main() -> Result<()> {
             output,
             seed,
             dump_imputed,
+            legacy,
             plot_cv,
         } => {
-            let cfg = Config::read(&params)?;
+            let cfg = if legacy {
+                Config::read_legacy(&params)?
+            } else {
+                Config::read(&params)?
+            };
             ensure!(
                 !plot_cv || cfg.cross_validate,
                 "--plot-cv needs cross-validation"

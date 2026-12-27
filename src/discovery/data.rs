@@ -214,6 +214,10 @@ impl Assay {
                     )
                 })?;
                 if x.is_nan() || (log && x == 0.) {
+                    // the file reader only counts a literal 0 as missing before the log transform
+                    if cfg.legacy && log && x == 0. && &row[j] != "0" {
+                        counts[samples.class[s]] += 1;
+                    }
                     values[s] = NA;
                     missing = true;
                 } else {

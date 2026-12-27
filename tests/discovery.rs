@@ -147,3 +147,88 @@ fn missing_y_column_affects_direction_but_stays_out_of_the_fit() {
         "Edge\tb\tc\td\te\tf\nX1...datX___Y1...datY\t2\t4\t6\t8\t11\n"
     );
 }
+
+#[test]
+fn legacy_files_keep_the_binary_defaults_and_write_the_imputed_inputs() {
+    let work = tempdir().unwrap();
+    let param = work.path().join("legacy");
+    let raw = fs::read_to_string(INPUT)
+        .unwrap()
+        .replace("LOG_TRANSFORM_X = true\n", "")
+        .replace("ZTRANS_X = true", "ZTRANS_X = false")
+        .replace("ENRICHMENT = true", "ENRICHMENT = false");
+    fs::write(&param, format!("{raw}\nCV_FOLD = 4\n")).unwrap();
+    let modern = Config::read(&param).unwrap();
+    let legacy = Config::read_legacy(&param).unwrap();
+    assert!(!modern.log[0] && !modern.standardize[0]);
+    assert!(legacy.log[0] && legacy.standardize[0]);
+    assert_eq!((modern.folds, legacy.folds), (3, 4));
+    assert_eq!(legacy.bg_prop, f64::from(0.2_f32));
+    let out = work.path().join("data");
+    let result = Command::new(env!("CARGO_BIN_EXE_iomicspass"))
+        .arg("run")
+        .arg(&param)
+        .arg(&out)
+        .args(["--legacy", "--seed", "42"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(out.join("imputedData_dataX.txt").is_file());
+    let transformed = "Ztransform_dataX.txt";
+    assert_eq!(
+        fs::read(out.join(transformed)).unwrap(),
+        fs::read(
+            Path::new(INPUT)
+                .parent()
+                .unwrap()
+                .join("expected")
+                .join(transformed)
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn init_keeps_existing_files_and_legacy_params_round_trip() {
+    let work = tempdir().unwrap();
+    let root = work.path().join("project with spaces");
+    let status = Command::new(env!("CARGO_BIN_EXE_iomicspass"))
+        .arg("init")
+        .arg(&root)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    for dir in [
+        "bin",
+        "Input",
+        "Output",
+        "iOmicsPASS/inputFiles",
+        "iOmicsPASS/Output",
+    ] {
+        assert!(root.join(dir).is_dir());
+    }
+    let param = root.join("iOmicsPASS/input_param");
+    let status = Command::new(env!("CARGO_BIN_EXE_iomicspass"))
+        .arg("params")
+        .arg(&param)
+        .args([
+            "--legacy",
+            "--x",
+            "x",
+            "--within",
+            "within",
+            "--phenotype",
+            "y",
+            "--standardize",
+            "false",
+            "--block-size",
+            "1000000",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    iomicspass::init(&root).unwrap();
+    let cfg = Config::read_legacy(&param).unwrap();
+    assert!(!cfg.standardize[0]);
+    assert_eq!(cfg.block_size, 1_000_000);
+}

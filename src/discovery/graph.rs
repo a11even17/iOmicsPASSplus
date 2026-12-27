@@ -131,13 +131,15 @@ impl Graph {
             .iter()
             .map(|row| Observations::new(&row.values))
             .collect();
-        if let Some(path) = &cfg.within {
-            read_edges(path, &assays[0], &assays[0], &observations, None, &mut all)?;
-        }
         let mut targets = &[][..];
         let matched;
         if cfg.analyze_z && (!cfg.analyze_y || cfg.normalize_by == 'X') {
             assays[0].order = assays[0].intersect_z(assays.last().unwrap(), rows);
+            // only the older main.cpp intersects x and z before reading the within network
+            if cfg.legacy {
+                let allowed: HashSet<_> = assays[0].order.iter().copied().collect();
+                assays[0].by_name.retain(|_, i| allowed.contains(i));
+            }
         } else if cfg.analyze_y {
             if cfg.analyze_z {
                 matched = assays[1].intersect_z(&assays[2], rows);
@@ -145,6 +147,9 @@ impl Graph {
             } else {
                 targets = &assays[1].order;
             }
+        }
+        if let Some(path) = &cfg.within {
+            read_edges(path, &assays[0], &assays[0], &observations, None, &mut all)?;
         }
         if cfg.analyze_y {
             let allowed = targets.iter().copied().collect();

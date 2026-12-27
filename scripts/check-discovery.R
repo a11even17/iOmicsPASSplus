@@ -2,7 +2,8 @@
 library(Rcpp)
 args <- commandArgs(TRUE)
 stress <- "--stress" %in% args
-args <- args[args != "--stress"]
+legacy <- "--legacy" %in% args
+args <- args[!args %in% c("--stress", "--legacy")]
 exe <- normalizePath(if (length(args)) args[1] else "target/release/iomicspass", mustWork = TRUE)
 repeats <- if (length(args) >= 2) as.integer(args[2]) else 1L
 stopifnot(repeats > 0)
@@ -97,6 +98,8 @@ compare <- function(tag) {
   cat(sprintf("%s median over %d, Rcpp %.4f s, Rust %.4f s\n", tag,repeats,median(timings[,1]),median(timings[,2])))
 }
 for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z","numeric")) compare(tag)
+
+if (legacy) source("scripts/legacy-cases.R")
 
 if (stress) {
   source("scripts/discovery-cases.R")
