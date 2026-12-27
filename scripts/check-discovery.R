@@ -50,6 +50,18 @@ for (tag in c("x", "xy", "cv")) {
   stopifnot(identical(readBin(path, "raw", file.size(path)), readBin(expected, "raw", file.size(expected))))
 }
 
+# numeric counts can come back from createInputParam in scientific notation
+setwd(work)
+createInputParam(data.X = input("dataX.txt"), phenotype = input("subtypeF.txt"),
+                 within.net = input("network_Within.txt"), dir = "", Enrichment = FALSE,
+                 max.block.impute = 1e6, bg.prop = 1/3, min.thres = 1e-6,
+                 Cross.Validate = FALSE, tag = "numeric")
+run(exe, c("params", "params_numeric", "--x", input("dataX.txt"), "--phenotype", input("subtypeF.txt"),
+           "--within", input("network_Within.txt"), "--block-size", "1000000", "--bg-prop", "0.3333333333333333",
+           "--no-cv", "--min-thres", "1e-6"))
+stopifnot(identical(readLines("params_numeric"), readLines("iOmicsPASS/input_param_numeric")))
+setwd(root)
+
 params <- readLines("tests/fixtures/discovery/input_param")
 params <- gsub("tests/fixtures/discovery", file.path(root,"tests/fixtures/discovery"), params, fixed = TRUE)
 save_case <- function(tag, lines) writeLines(lines, file.path(work,"iOmicsPASS",paste0("input_param_",tag)))
@@ -84,7 +96,7 @@ compare <- function(tag) {
   }
   cat(sprintf("%s median over %d, Rcpp %.4f s, Rust %.4f s\n", tag,repeats,median(timings[,1]),median(timings[,2])))
 }
-for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z")) compare(tag)
+for (tag in c("x","xy","cv","small","raw","fallback","zX","zY","partial-z","numeric")) compare(tag)
 
 if (stress) {
   source("scripts/discovery-cases.R")

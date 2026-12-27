@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::output::RNum;
+
 const MIN_THRES_SENTINEL: f64 = 1e6;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -154,14 +156,14 @@ impl Config {
         }
 
         push_kv(&mut out, "KNN_IMPUTE", self.impute);
-        push_kv(&mut out, "KNN_K", self.k);
-        push_kv(&mut out, "MAX_BLOCKSIZE", self.block_size);
+        push_kv(&mut out, "KNN_K", RNum(self.k as f64));
+        push_kv(&mut out, "MAX_BLOCKSIZE", RNum(self.block_size as f64));
         push_kv(&mut out, "CROSS_VALIDATION", self.cross_validate);
-        push_kv(&mut out, "CV_FOLD", self.folds);
-        push_kv(&mut out, "BACKGROUND_PROP", self.bg_prop);
+        push_kv(&mut out, "CV_FOLD", RNum(self.folds as f64));
+        push_kv(&mut out, "BACKGROUND_PROP", RNum(self.bg_prop));
         push_kv(&mut out, "ENRICHMENT", self.enrichment);
-        push_kv(&mut out, "MINBG_SIZE", self.min_bg_size);
-        push_kv(&mut out, "MINSIG_SIZE", self.min_sig_size);
+        push_kv(&mut out, "MINBG_SIZE", RNum(self.min_bg_size as f64));
+        push_kv(&mut out, "MINSIG_SIZE", RNum(self.min_sig_size as f64));
         push_kv(&mut out, "ANALYZE_Y", self.analyze_y);
         push_kv(&mut out, "ANALYZE_Z", self.analyze_z);
         push_kv(&mut out, "USE_PRIOR", self.use_prior);
@@ -172,10 +174,10 @@ impl Config {
         if let Some(min_thres) = self.min_thres
             && min_thres != MIN_THRES_SENTINEL
         {
-            push_kv(&mut out, "MIN_THRES", min_thres);
+            push_kv(&mut out, "MIN_THRES", RNum(min_thres));
         }
-        push_kv(&mut out, "MIN_PROP", self.min_prop);
-        push_kv(&mut out, "MIN_OBS", self.min_obs);
+        push_kv(&mut out, "MIN_PROP", RNum(self.min_prop));
+        push_kv(&mut out, "MIN_OBS", RNum(self.min_obs as f64));
 
         fs::write(path, out).with_context(|| format!("failed to write config '{}'", path.display()))
     }
@@ -228,6 +230,18 @@ impl Config {
         }
         check_unit_prop("BACKGROUND_PROP", self.bg_prop)?;
         check_unit_prop("MIN_PROP", self.min_prop)?;
+        for (key, count) in [
+            ("KNN_K", self.k),
+            ("MAX_BLOCKSIZE", self.block_size),
+            ("CV_FOLD", self.folds),
+            ("MINBG_SIZE", self.min_bg_size),
+            ("MINSIG_SIZE", self.min_sig_size),
+            ("MIN_OBS", self.min_obs),
+        ] {
+            if count > i32::MAX as usize {
+                bail!("{key} exceeds the R integer range");
+            }
+        }
         if let Some(t) = self.min_thres
             && (!t.is_finite() || t < 0.0)
         {
@@ -308,8 +322,12 @@ fn parse_bool(val: &str) -> Result<bool> {
 }
 
 fn parse_usize(val: &str) -> Result<usize> {
-    val.parse::<usize>()
-        .with_context(|| format!("expected non-negative integer, got '{val}'"))
+    // createInputParam can write integer counts in scientific notation
+    let x = parse_f64(val)?;
+    if x.fract() != 0. || !(0.0..=i32::MAX as f64).contains(&x) {
+        bail!("expected a non-negative R integer, got '{val}'");
+    }
+    Ok(x as usize)
 }
 
 fn parse_f64(val: &str) -> Result<f64> {
@@ -400,6 +418,24 @@ mod tests {
     }
 
     #[test]
+    fn numeric_parameters_use_the_r_text_representation() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("input_param");
+        let cfg = Config {
+            block_size: 1_000_000,
+            min_thres: Some(1e-6),
+            bg_prop: 1. / 3.,
+            ..minimal_config()
+        };
+        cfg.write(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("MAX_BLOCKSIZE = 1e+06\n"));
+        assert!(text.contains("MIN_THRES = 1e-06\n"));
+        assert!(text.contains("BACKGROUND_PROP = 0.333333333333333\n"));
+        assert_eq!(Config::read(&path).unwrap().block_size, cfg.block_size);
+    }
+
+    #[test]
     fn read_defaults_and_legacy_aliases() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("input_param");
@@ -453,6 +489,7 @@ mod tests {
             ("KNN_IMPUTE = yes", "KNN_IMPUTE"),
             ("CROSS_VALIDATION = 1", "CROSS_VALIDATION"),
             ("KNN_K = -3", "KNN_K"),
+            ("MAX_BLOCKSIZE = 2.5", "MAX_BLOCKSIZE"),
             ("CV_FOLD = abc", "CV_FOLD"),
             ("MIN_THRES = NaN", "MIN_THRES"),
             ("BACKGROUND_PROP = inf", "BACKGROUND_PROP"),
