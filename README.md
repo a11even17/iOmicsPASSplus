@@ -2,7 +2,7 @@
 
 ## Rust command line
 
-The `rust` branch includes a standalone CLI and library for network inference, signature discovery, pathway enrichment, clinical priors, prediction and reports. The default build uses Rust throughout and runs without R or a GUI.
+The `rust` branch includes a standalone CLI and library for network inference, signature discovery, pathway enrichment, clinical priors, prediction and reports. The standalone build includes the full Tulip example and runs without R or a GUI. All matrix calculations run in Rust.
 
 From the repository root, use a current stable Rust toolchain and a fresh output directory.
 
@@ -15,7 +15,7 @@ out=$(mktemp -d)
 
 The example selects 20 of 21 edges for 14 samples at threshold 1.1. Open `$out/CVplot_Penalty.pdf` for the cross-validation curve or use `$out/PredictiveEdges_Parameters.txt` to score new samples.
 
-See the [Rust guide](RUST.md) for a full example, input formats, the optional reference LAPACK build and how to check results against R. The original R package and Shiny app remain available below.
+Run `target/release/iomicspass export-tulip DIR` to unpack the 529 features for 17 samples and the three example parameter files. The [Rust guide](RUST.md) covers the full workflow, input formats and byte-for-byte checks against R. The original R package and Shiny app remain available below.
 
 ## Integrative -Omics Predictive Analysis of Subnetwork Signatures (Version II - *An R-package*)
 

@@ -1,10 +1,10 @@
 # Running iOmicsPASS+ in Rust
 
-Build with `cargo build --release --locked` on the `rust` branch. The executable is `target/release/iomicspass` (`iomicspass.exe` on Windows). The default build needs no R installation, C++ compiler or external linear algebra library. The Rust library exposes the same analysis routines through [src/lib.rs](src/lib.rs).
+Build with `cargo build --release --locked` on the `rust` branch. The executable is `target/release/iomicspass` (`iomicspass.exe` on Windows). The default build needs no R installation, C++ compiler or external linear algebra library. You can copy the executable to another compatible machine without the source tree or data files. The Rust library exposes the same analysis routines through [src/lib.rs](src/lib.rs).
 
 ## From measurements to predictions
 
-Run this example from the repository root in a POSIX shell. It uses seven measurements from the bundled Tulip example. The group, batch and numeric covariate in [example.tsv](tests/fixtures/network/example.tsv) are synthetic. Scoring the same 17 samples checks that the saved model can be reused. It does not estimate performance on new data.
+Run this example from the repository root in a POSIX shell. It uses seven features from the bundled Tulip example. The group, batch and numeric covariate in [example.tsv](tests/fixtures/network/example.tsv) are synthetic. Scoring the same 17 samples checks that the saved model can be reused. It does not estimate performance on new data.
 
 ```sh
 bin=target/release/iomicspass
@@ -44,6 +44,7 @@ Use input tables with a header and UTF-8 names. The reader tries tabs first, the
 | R entry point | Rust command | Result |
 | --- | --- | --- |
 | `INSTALL.iOmicsPASS` | `init [DIR]` | Create the analysis directories, Cargo handles compilation |
+| [Tulip example](scripts/export-tulip.R) | `export-tulip DIR` | Unpack the bundled inputs and write the three example parameter files |
 | `createInputParam` | `params FILE` | A parameter file for discovery |
 | `iOmicsPASS.R`, `iOmicsPASS_core` | `run FILE [OUT]` | Discovery, optional CV and enrichment tables |
 | Saved results in the app | `summarize INPUT OUT` | Filtered edges, top nodes, top edges and confusion counts |
@@ -106,11 +107,29 @@ For a multinomial fit with only two groups remaining or a single held-out sample
 - With a fixed `--lambda`, the output includes `Combined_data.txt`, `Estimated_Network_glasso.txt`, `glasso_estimated_icov.txt` and `PartialCorrelation_icov.txt`. For hybrid fusion, `--prior-network` takes two feature names, a sign and two layer codes (`X`, `Y` or `Z`). `--cutoff` defaults to 0.5. The additional edge list is `Fusednetwork_hybridmethod.txt`.
 - The default network output directory is `Output`. `--input-dir DIR` also copies the combined matrix and edge lists to a discovery input directory. `--tag` adds a suffix to plot names. `--no-plots` skips rendering. Above 2,000 features disable the heatmaps with `--no-covariance-plot` or `--no-plots`.
 
+## Run the full Tulip example
+
+The executable includes the six compressed data frames in [data](data). The exporter writes eight input tables under `iOmicsPASS/inputFiles` and prints the paths to three parameter files. It leaves existing files in place and reports any naming conflict. Use a fresh directory because each parameter file points to its inputs by absolute path.
+
+```sh
+bin=target/release/iomicspass
+work=$(mktemp -d)
+"$bin" export-tulip "$work"
+for tag in x xy cv
+do
+  "$bin" run "$work/iOmicsPASS/input_param_$tag" "$work/results-$tag" --seed 42
+done
+```
+
+The protein-only fit selects 44 of 51 edges at threshold 2.4. Adding the microRNA layer gives 329 of 349 at threshold 1.8. With seed 42, cross-validation selects threshold zero and keeps all 349 edges.
+
 ## Reproducing the reference results
 
 The primary reference is the R package's current Rcpp path. The CLI writes the original table names, column order and numeric formats. PDF, PNG and JPEG reports are drawn in Rust and differ in rendering and file bytes. The implementations and licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-The standalone build uses Rust linear algebra. When the covariance is singular, different eigenvalue or SVD implementations can change the last digits of the matrix or calibration scores. For strict comparisons build with `--features reference-lapack` on the same machine as R. The build looks for `libRlapack` under `R_HOME` or `R RHOME` and otherwise links the system LAPACK. That library must remain available at runtime. Math libraries and R locale settings can also change the final digits or factor order across systems.
+The default build targets the table output of R 4.6.1 with its bundled BLAS and LAPACK on Apple silicon. The [Rust routines](src/network/linear/native) preserve the reduction order, rounding and tie handling used for symmetric eigenvalues, singular vectors, Cholesky factors and determinants. This matters when there are more features than samples. A small change in the sign of the lowest eigenvalue can trigger a different covariance correction. The input reader also follows R's conversion of long decimals.
+
+For reproducible comparisons, use the same input bytes, settings and shuffle seed. Other R builds, math libraries, locales and standard library shuffle implementations can change the final digits or ordering.
 
 Several details matter for reproducing the original behavior.
 
@@ -122,17 +141,22 @@ Several details matter for reproducing the original behavior.
 
 ### Checks
 
-`cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
+`cargo test --locked` runs without R. It checks the examples above, the exact calibration CSV for a singular covariance, and individual values and vectors from the numerical routines.
 
 The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The model check with `--stress` adds 200 clinical fits and 200 predictions, covering missing values, repeated predictors, partial signatures and held-out samples. The network stress test adds 96 one-, two- and three-layer fits, including all four selection criteria and matrices with more features than samples. The scripts compare table bytes and report the first changed cell in each file.
 
 ```sh
 cargo build --release --locked
-Rscript scripts/check-discovery.R target/release/iomicspass 3 --stress --legacy
+Rscript scripts/check-discovery.R target/release/iomicspass 1 --stress --legacy
 Rscript scripts/check-models.R target/release/iomicspass --stress
 Rscript scripts/check-enrichment.R target/release/iomicspass --large
 Rscript scripts/check-summary.R target/release/iomicspass
-Rscript scripts/check-network.R target/release/iomicspass
-cargo build --release --locked --features reference-lapack --target-dir target/reference
-Rscript scripts/check-network.R target/reference/release/iomicspass --large --stress
+Rscript scripts/check-network.R target/release/iomicspass --large --stress
+```
+
+For development, the optional `reference-lapack` feature compares the Rust routines directly with an installed LAPACK. The command below compares every entry on the reference platform. It uses a separate build directory to keep the standalone executable intact. Only this build looks for `libRlapack` under `R_HOME` or `R RHOME`, falling back to the system LAPACK. The selected library must remain available while running that build.
+
+```sh
+cargo test --locked --release --features reference-lapack --target-dir target/reference \
+  --lib standalone_matches_reference_lapack -- --ignored
 ```

@@ -88,3 +88,31 @@ fn guide_runs_all_three_pathway_tests() {
         assert_eq!(rows.count(), count, "{file}");
     }
 }
+
+#[test]
+fn guide_unpacks_the_full_example_and_runs_each_fit() {
+    let work = tempdir().unwrap();
+    let dir = work.path().join("tulip example");
+    example(include_str!("../RUST.md"), 3, &dir);
+    for (tag, selected) in [("x", 44), ("xy", 329), ("cv", 349)] {
+        let file = dir.join(format!("results-{tag}/PredictiveEdges_Parameters.txt"));
+        assert_eq!(
+            fs::read_to_string(file).unwrap().lines().count(),
+            selected + 1
+        );
+    }
+    let inputs = dir.join("iOmicsPASS/inputFiles");
+    for (name, rows) in [
+        ("dataX.txt", 266),
+        ("dataY.txt", 263),
+        ("clinical.tsv", 17),
+        ("raw_features.tsv", 529),
+        ("pathwayF.txt", 285181),
+        ("network_Within.txt", 4926),
+        ("network_Between.txt", 8533),
+        ("subtypeF.txt", 17),
+    ] {
+        let table = fs::read_to_string(inputs.join(name)).unwrap();
+        assert_eq!(table.lines().count(), rows + 1, "{name}");
+    }
+}

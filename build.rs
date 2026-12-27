@@ -4,7 +4,7 @@ fn main() {
     reference_lapack();
 }
 
-// use the same lapack as the reference installation when reproducibility needs it
+// only the optional comparison build looks for an installed lapack
 #[cfg(feature = "reference-lapack")]
 fn reference_lapack() {
     use std::path::PathBuf;
