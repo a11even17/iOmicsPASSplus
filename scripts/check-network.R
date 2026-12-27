@@ -1,4 +1,4 @@
-# run from the repo root, add --large with the reference-lapack build for singular covariances
+# run from the repo root, add --large or --stress with the reference-lapack build for singular covariances
 suppressPackageStartupMessages({
   library(huge)
   library(corpcor)
@@ -9,7 +9,8 @@ source("R/Main.R")
 source("R/Functions.R")
 args <- commandArgs(TRUE)
 large <- "--large" %in% args
-args <- setdiff(args, "--large")
+stress <- "--stress" %in% args
+args <- setdiff(args, c("--large", "--stress"))
 exe <- normalizePath(if (length(args)) args[1] else "target/release/iomicspass", mustWork = TRUE)
 compare <- normalizePath("scripts/compare-output.py")
 work <- tempfile("network-")
@@ -24,13 +25,13 @@ small <- list(Protein = x[1:4,], miRNA = y[1:3,])
 prior <- read.delim("tests/fixtures/network/prior.tsv")
 
 check <- function(tag, inputs, lambda = 0.2, grid = NULL, correlation = FALSE,
-                  standard = TRUE, logdata = TRUE, network = NULL, detect = FALSE) {
+                  standard = TRUE, logdata = TRUE, network = NULL, detect = FALSE, criterion = "CV") {
   cat("\ncase", tag, "\n")
   path <- file.path(work, tag)
   dir.create(file.path(path,"iOmicsPASS/inputFiles"), recursive = TRUE)
   old <- setwd(path)
   on.exit(setwd(old))
-  flags <- c("network","rust","--no-plots","--names",paste(names(inputs),collapse=","),"--criterion","CV")
+  flags <- c("network","rust","--no-plots","--names",paste(names(inputs),collapse=","),"--criterion",criterion)
   for (i in seq_along(inputs)) {
     file <- paste0(LETTERS[23+i],".tsv")
     write(data.frame(Feature=rownames(inputs[[i]]), inputs[[i]], check.names=FALSE),file)
@@ -60,14 +61,23 @@ check <- function(tag, inputs, lambda = 0.2, grid = NULL, correlation = FALSE,
     environment(reference) <- scope
   }
   start <- proc.time()[3]
-  reference(inputs, option = if (is.null(network)) 1 else 2, NetworkFile = network,
+  messages <- capture.output(reference(inputs, option = if (is.null(network)) 1 else 2, NetworkFile = network,
             Calibration = is.null(lambda), optLambda = lambda, lambda.vec = grid,
-            numLambda = 6, numFolds = 3, criterion = "CV", useCorrelation = correlation,
+            numLambda = 6, numFolds = 3, criterion = criterion, useCorrelation = correlation,
             standardization = standard, log.transform = logdata, detectOutliers = detect,
-            toSkipPCA = !detect, Plot.PCA = FALSE, Plot.Covariance = FALSE, Plot.modelSelect = FALSE)
+            toSkipPCA = !detect, Plot.PCA = FALSE, Plot.Covariance = FALSE, Plot.modelSelect = FALSE))
   mid <- proc.time()[3]
-  run(exe, flags)
+  result <- system2(exe, shQuote(flags), stdout = TRUE)
   end <- proc.time()[3]
+  stopifnot(is.null(attr(result, "status")))
+  cat(result, sep = "\n")
+  if (is.null(lambda)) {
+    choice <- strsplit(grep(" selected lambda ", result, value = TRUE), " selected lambda ", fixed = TRUE)[[1]]
+    picked <- paste0("Using ", choice[1], " as the model selection criterion, we pick lambda = ", round(as.numeric(choice[2]), 3), " as")
+    if (!any(grepl(picked, messages, fixed = TRUE))) {
+      stop("model selection differs, R printed ", grep("we pick lambda", messages, value = TRUE), ", Rust picked ", paste(choice, collapse = " "))
+    }
+  }
   cat(sprintf("%s, R %.3fs, Rust %.3fs\n", tag, mid-start, end-mid))
   run("python3", c(compare, "Output", "rust", "--text-only"))
 }
@@ -99,4 +109,9 @@ if (large) {
   }
   both <- rbind(edges("network_Within.txt", "X"), edges("network_Between.txt", "Y"))
   check("tulip-hybrid",list(Protein=x,miRNA=y),network = both)
+}
+
+if (stress) {
+  source("scripts/network-cases.R")
+  for (i in seq_len(96)) network_case(i)
 }

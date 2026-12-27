@@ -122,7 +122,7 @@ Several details matter for reproducing the original behavior.
 
 `cargo test --locked` runs the regression suite without R. To export all of the bundled Tulip data, run `Rscript scripts/export-tulip.R DIR` from the project root and use the printed parameter paths with `run`.
 
-The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The model check with `--stress` adds 200 clinical fits and 200 predictions, covering missing values, repeated predictors, partial signatures and held-out samples. The scripts compare table bytes and report the first changed cell in each file.
+The direct comparison scripts require Python 3, R, its C++ build tools and the R packages `Rcpp`, `BH`, `nnet`, `huge` (tested with 2.0.1), `corpcor`, `pracma` and `RColorBrewer`. The additional enrichment checks run the server calculations directly without loading Shiny and include the optional qvalue comparisons when that R package is installed. The discovery check pins the shuffle seed in a temporary copy of the original C++ source. Its seeded comparisons target libc++. The `--legacy` check also compiles the older executable in a temporary directory. It disables enrichment in the small KNN and Z cases where the older executable aborts on an empty vector. The Rcpp checks include enrichment on those same inputs. The model check with `--stress` adds 200 clinical fits and 200 predictions, covering missing values, repeated predictors, partial signatures and held-out samples. The network stress test adds 96 one-, two- and three-layer fits, including all four selection criteria and matrices with more features than samples. The scripts compare table bytes and report the first changed cell in each file.
 
 ```sh
 cargo build --release --locked
@@ -132,5 +132,5 @@ Rscript scripts/check-enrichment.R target/release/iomicspass --large
 Rscript scripts/check-summary.R target/release/iomicspass
 Rscript scripts/check-network.R target/release/iomicspass
 cargo build --release --locked --features reference-lapack --target-dir target/reference
-Rscript scripts/check-network.R target/reference/release/iomicspass --large
+Rscript scripts/check-network.R target/reference/release/iomicspass --large --stress
 ```
