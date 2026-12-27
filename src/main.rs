@@ -1,0 +1,165 @@
+use std::path::PathBuf;
+
+use anyhow::{Result, ensure};
+use clap::{Args, Parser, Subcommand};
+use iomicspass::{
+    Config,
+    discovery::{self, RunOptions},
+};
+
+#[derive(Parser)]
+#[command(version, about = "iOmicsPASS+ network signature analysis")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Discover signatures from an input_param file
+    Run {
+        params: PathBuf,
+        #[arg(default_value = "iOmicsPASS/Output")]
+        output: PathBuf,
+        /// Reproduce the stratified cross-validation shuffle
+        #[arg(long)]
+        seed: Option<u32>,
+        /// Also write the standalone program's imputedData tables
+        #[arg(long)]
+        dump_imputed: bool,
+    },
+    /// Write an input_param file with the createInputParam defaults
+    Params(Box<Params>),
+}
+
+#[derive(Args)]
+struct Params {
+    output: PathBuf,
+    #[arg(long)]
+    x: PathBuf,
+    #[arg(long)]
+    phenotype: PathBuf,
+    #[arg(long)]
+    within: Option<PathBuf>,
+    #[arg(long)]
+    y: Option<PathBuf>,
+    #[arg(long)]
+    between: Option<PathBuf>,
+    #[arg(long, requires = "normalize_by")]
+    z: Option<PathBuf>,
+    #[arg(long)]
+    normalize_by: Option<char>,
+    /// Enable enrichment with a gene, pathway and annotation table
+    #[arg(long)]
+    pathway: Option<PathBuf>,
+    #[arg(long)]
+    prior: Option<PathBuf>,
+    /// One boolean for all inputs or comma-separated flags for X,Y,Z
+    #[arg(long, default_value = "false", value_delimiter = ',')]
+    log: Vec<bool>,
+    #[arg(long, default_value = "true", value_delimiter = ',')]
+    standardize: Vec<bool>,
+    #[arg(long, default_value_t = 5)]
+    min_obs: usize,
+    #[arg(long, default_value_t = 0.8)]
+    min_prop: f64,
+    #[arg(long)]
+    impute: bool,
+    #[arg(long, default_value_t = 10)]
+    k: usize,
+    #[arg(long, default_value_t = 1000)]
+    block_size: usize,
+    #[arg(long, requires = "min_thres")]
+    no_cv: bool,
+    #[arg(long, default_value_t = 5)]
+    folds: usize,
+    #[arg(long)]
+    min_thres: Option<f64>,
+    #[arg(long, default_value_t = 0.2)]
+    bg_prop: f64,
+    #[arg(long, default_value_t = 3)]
+    min_bg_size: usize,
+    #[arg(long, default_value_t = 1)]
+    min_sig_size: usize,
+}
+
+fn flags(values: &[bool]) -> Result<[bool; 3]> {
+    ensure!(
+        (1..=3).contains(&values.len()),
+        "expected one to three boolean flags"
+    );
+    let mut flags = [values.len() == 1 && values[0]; 3];
+    flags[..values.len()].copy_from_slice(values);
+    Ok(flags)
+}
+
+impl Params {
+    fn write(self) -> Result<()> {
+        let cfg = Config {
+            analyze_y: self.y.is_some(),
+            analyze_z: self.z.is_some(),
+            use_prior: self.prior.is_some(),
+            enrichment: self.pathway.is_some(),
+            x: self.x,
+            y: self.y,
+            z: self.z,
+            phenotype: self.phenotype,
+            within: self.within,
+            between: self.between,
+            prior: self.prior,
+            pathway: self.pathway,
+            log: flags(&self.log)?,
+            standardize: flags(&self.standardize)?,
+            normalize_by: self.normalize_by.unwrap_or('Y').to_ascii_uppercase(),
+            min_obs: self.min_obs,
+            min_prop: self.min_prop,
+            impute: self.impute,
+            k: self.k,
+            block_size: self.block_size,
+            cross_validate: !self.no_cv,
+            folds: self.folds,
+            min_thres: self.min_thres,
+            bg_prop: self.bg_prop,
+            min_bg_size: self.min_bg_size,
+            min_sig_size: self.min_sig_size,
+        };
+        cfg.write(&self.output)
+    }
+}
+
+fn main() -> Result<()> {
+    // keep the old two positional arguments working alongside the subcommands
+    let mut args: Vec<_> = std::env::args_os().collect();
+    if let Some(name) = args.get(1).and_then(|s| s.to_str())
+        && !name.starts_with('-')
+        && !matches!(name, "run" | "params" | "help")
+        && std::path::Path::new(name).is_file()
+    {
+        args.insert(1, "run".into());
+    }
+    match Cli::parse_from(args).command {
+        Command::Params(params) => params.write(),
+        Command::Run {
+            params,
+            output,
+            seed,
+            dump_imputed,
+        } => {
+            let cfg = Config::read(&params)?;
+            let summary = discovery::run(&cfg, &output, RunOptions { seed, dump_imputed })?;
+            if let Some(seed) = summary.seed {
+                println!("cross-validation seed {seed}");
+            }
+            println!(
+                "{} samples, {} of {} edges selected at threshold {}",
+                summary.samples, summary.selected, summary.edges, summary.threshold
+            );
+            println!(
+                "{} misclassified, results in {}",
+                summary.errors,
+                output.display()
+            );
+            Ok(())
+        }
+    }
+}

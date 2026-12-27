@@ -1,0 +1,5 @@
+Pathway	PathAnnotation	HypergeoPval	NumGene_inPathway	NumGenes_inbg	PropPathway	NumEdgesformed_inbg	Enriched_Edgesize	Geneset_Enriched
+P1	pathway P1	0.114551	4	4	1	6	4	B;C;F;ID0
+P2	pathway P2	0.784962	4	3	0.75	3	1	C;E;G
+P3	pathway P3	0.880805	5	5	1	10	3	B;C;G;ID0
+P4	pathway P4	0.380952	2	2	1	1	1	B;C

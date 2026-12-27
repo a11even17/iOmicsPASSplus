@@ -1,8 +1,10 @@
 mod cv;
 mod data;
+mod enrichment;
 mod graph;
 mod impute;
 mod pam;
+mod results;
 
 use anyhow::{Context, Result};
 use std::fs;
@@ -75,5 +77,65 @@ pub fn prepare(cfg: &Config, dir: &Path, dump_imputed: bool) -> Result<Prepared>
         samples,
         rows,
         graph,
+    })
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RunOptions {
+    pub seed: Option<u32>,
+    pub dump_imputed: bool,
+}
+
+#[derive(Debug)]
+pub struct Summary {
+    pub samples: usize,
+    pub edges: usize,
+    pub selected: usize,
+    pub errors: usize,
+    pub threshold: f64,
+    pub seed: Option<u32>,
+}
+
+pub fn run(cfg: &Config, output: &Path, options: RunOptions) -> Result<Summary> {
+    fs::create_dir_all(output).with_context(|| format!("creating {}", output.display()))?;
+    // stage the tables together so bad input can't overwrite a previous analysis
+    let stage = tempfile::tempdir_in(output)?;
+    let dir = stage.path();
+    let data = prepare(cfg, dir, options.dump_imputed)?;
+    data.write_expression(dir)?;
+    let fit = data.fit_all()?;
+    let mut seed = None;
+    let mut threshold = cfg.min_thres.filter(|&t| t != crate::stats::NA);
+    if cfg.cross_validate {
+        let value = match options.seed {
+            Some(x) => x,
+            None => getrandom::u32()
+                .map_err(|err| anyhow::anyhow!("couldn't seed cross-validation: {err}"))?,
+        };
+        seed = Some(value);
+        let best = data.cross_validate(&fit, cfg.folds, value, dir)?;
+        threshold.get_or_insert(best);
+    }
+    let threshold = threshold.context("missing threshold")?;
+    let cut = pam::thresholds(threshold, &fit.maxima);
+    let selected = data.select(&fit, &cut, dir)?;
+    let errors = data.classify(&fit, &cut, &selected, dir)?;
+    if cfg.enrichment
+        && let Some(path) = &cfg.pathway
+    {
+        data.enrich(cfg, path, &selected, dir)?;
+    }
+    for file in fs::read_dir(dir)? {
+        let file = file?;
+        let dest = output.join(file.file_name());
+        fs::rename(file.path(), &dest).with_context(|| format!("saving {}", dest.display()))?;
+    }
+    Ok(Summary {
+        samples: data.sample_count(),
+        edges: data.edge_count(),
+        selected: selected.edges.len(),
+        errors,
+        threshold,
+        seed,
     })
 }

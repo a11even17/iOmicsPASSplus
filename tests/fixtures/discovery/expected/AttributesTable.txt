@@ -1,0 +1,8 @@
+Node	Gene	Type	amber_surv	blue_sky_surv	red_surv
+B...datX	B	datX	datX	datX	datX
+C...datX	C	datX	datX	datX	datX
+D...datX	D	datX	datX	datX	datX
+E...datX	E	datX	datX	datX	datX
+F...datX	F	datX	datX	datX	datX
+G...datX	G	datX	datX	datX	datX
+ID0...datX	ID0	datX	datX	datX	datX

@@ -1,0 +1,8 @@
+Feature	Gene	Type	Neighbor_inData	NumNeigh_inData
+B...datX	B	datX	C...datX;D...datX;E...datX;F...datX;G...datX;ID0...datX	6
+C...datX	C	datX	B...datX;D...datX;E...datX;F...datX;G...datX;ID0...datX	6
+D...datX	D	datX	B...datX;C...datX;E...datX;F...datX;G...datX;ID0...datX	6
+E...datX	E	datX	B...datX;C...datX;D...datX;F...datX;G...datX;ID0...datX	6
+F...datX	F	datX	B...datX;C...datX;D...datX;E...datX;G...datX;ID0...datX	6
+G...datX	G	datX	B...datX;C...datX;D...datX;E...datX;F...datX;ID0...datX	6
+ID0...datX	ID0	datX	B...datX;C...datX;D...datX;E...datX;F...datX;G...datX	6
