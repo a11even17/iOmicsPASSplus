@@ -1,5 +1,6 @@
+use super::font::{self, Subset};
 use anyhow::{Context, Result};
-use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
+use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use std::path::Path;
 
 pub type Point = (f32, f32);
@@ -14,6 +15,7 @@ pub struct Page {
     width: f32,
     height: f32,
     canvas: Content,
+    subsets: [Subset; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +59,9 @@ impl Text {
     }
 
     pub fn width(self, text: &str) -> f32 {
+        if !text.is_ascii() {
+            return font::width(text, self.bold, self.size);
+        }
         // helvetica advances for printable ascii in thousandths of an em
         const WIDTHS: [u16; 95] = [
             278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556,
@@ -85,6 +90,7 @@ impl Page {
             width,
             height,
             canvas: Content::new(),
+            subsets: Default::default(),
         }
     }
 
@@ -97,11 +103,23 @@ impl Page {
         page.media_box(Rect::new(0., 0., self.width, self.height))
             .parent(pages)
             .contents(content);
-        page.resources()
-            .fonts()
-            .pair(Name(b"F1"), normal)
-            .pair(Name(b"F2"), bold);
+        let fallback = [(Name(b"F3"), Ref::new(7)), (Name(b"F4"), Ref::new(12))];
+        {
+            let mut resources = page.resources();
+            let mut fonts = resources.fonts();
+            fonts.pair(Name(b"F1"), normal).pair(Name(b"F2"), bold);
+            for (subset, (key, id)) in self.subsets.iter().zip(fallback) {
+                if subset.used() {
+                    fonts.pair(key, id);
+                }
+            }
+        }
         page.finish();
+        for (i, subset) in self.subsets.into_iter().enumerate() {
+            if subset.used() {
+                subset.embed(&mut pdf, fallback[i].1, i == 1)?;
+            }
+        }
         for (id, name) in [(normal, "Helvetica"), (bold, "Helvetica-Bold")] {
             pdf.type1_font(id)
                 .base_font(Name(name.as_bytes()))
@@ -119,18 +137,34 @@ impl Page {
         } else {
             [1., 0., 0., 1., x - shift, y]
         };
-        let font = Name(if style.bold { b"F2" } else { b"F1" });
-        let bytes: Vec<_> = text
-            .chars()
-            .map(|ch| u8::try_from(ch as u32).unwrap_or(b'?'))
-            .collect();
+        let encoded;
+        let (font, bytes) = if text.is_ascii() {
+            (
+                Name(if style.bold { b"F2" } else { b"F1" }),
+                text.as_bytes(),
+            )
+        } else {
+            encoded = self.subsets[style.bold as usize].encode(text, style.bold);
+            // keep the original text searchable even when the font lacks a glyph
+            self.canvas
+                .begin_marked_content_with_properties(Name(b"Span"))
+                .properties()
+                .actual_text(TextStr(text));
+            (
+                Name(if style.bold { b"F4" } else { b"F3" }),
+                encoded.as_slice(),
+            )
+        };
         self.canvas
             .set_fill_rgb(r, g, b)
             .begin_text()
             .set_font(font, style.size)
             .set_text_matrix(transform)
-            .show(Str(&bytes))
+            .show(Str(bytes))
             .end_text();
+        if !text.is_ascii() {
+            self.canvas.end_marked_content();
+        }
     }
 
     pub fn lines(&mut self, points: impl IntoIterator<Item = Point>, color: u32, width: f32) {

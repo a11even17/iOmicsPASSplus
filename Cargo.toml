@@ -20,7 +20,9 @@ pdf-writer = "0.15"
 png = "0.18"
 rand_mt = "6"
 rayon = "1"
+subsetter = { version = "0.2.6", default-features = false }
 tempfile = "3"
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 
 [profile.release]
 lto = "thin"

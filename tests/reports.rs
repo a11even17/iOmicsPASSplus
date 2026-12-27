@@ -50,6 +50,29 @@ fn plots_the_first_minimum_and_last_threshold_inside_one_sd() {
 }
 
 #[test]
+fn unicode_class_labels_have_searchable_glyphs() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("CVerrors.txt");
+    let data = include_str!("fixtures/discovery/expected/CVerrors.txt")
+        .replace("amber", "α-cell")
+        .replace("blue_sky", "β-cell");
+    fs::write(&input, data).unwrap();
+    let output = dir.path().join("CVplot_Penalty.pdf");
+    plot_cv(&input, &output, false).unwrap();
+    pdf(
+        &output,
+        "504 360",
+        &[
+            "/ToUnicode",
+            "/FontFile2",
+            "<03B1>",
+            "<03B2>",
+            "/ActualText",
+        ],
+    );
+}
+
+#[test]
 fn network_reports_use_the_original_dimensions_and_tags() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

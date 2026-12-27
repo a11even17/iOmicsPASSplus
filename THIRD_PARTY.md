@@ -9,4 +9,4 @@ The following implementations informed the Rust translations and the reference c
 - [huge 2.0.1](https://cran.r-project.org/src/contrib/huge_2.0.1.tar.gz), Haoming Jiang, Xinyu Fei, Han Liu, Kathryn Roeder, John Lafferty, Larry Wasserman, Xingguo Li and Tuo Zhao, GPL version 2. The graphical lasso follows the coordinate updates, component screening, warm starts, refinement and likelihood calculation in huge_core.cpp.
 - [corpcor](https://cran.r-project.org/package=corpcor) and [pracma](https://cran.r-project.org/package=pracma) supply the two covariance correction methods used by NetDeconvolute.
 
-The PNG reports use DejaVu Sans, distributed through the dejavu crate. See [LICENSE-DejaVu](LICENSE-DejaVu) for the Bitstream Vera and Arev notices.
+The PNG reports and PDF labels outside ASCII use DejaVu Sans, distributed through the dejavu crate. The PDF writer embeds a subset of the glyphs used in those labels. See [LICENSE-DejaVu](LICENSE-DejaVu) for the Bitstream Vera and Arev notices.
